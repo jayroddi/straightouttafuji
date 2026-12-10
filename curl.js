@@ -78,24 +78,28 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
 
   function init(o) {
     const photo = o.photo, bwImg = o.bwImg, tint = hexRGB(o.tint || '#000000');
-    const canvas = document.getElementById('gl');
+    let canvas = document.getElementById('gl');
     let gl = null;
-    try { gl = canvas.getContext('webgl', {antialias: true, alpha: true, premultipliedAlpha: false}) || canvas.getContext('experimental-webgl'); } catch (e) {}
-    const mode = gl ? 'gl' : 'wipe';
+    let mode = 'wipe';
     let prog, sprog, buf, ibuf, nIdx, tex, sbuf, U = {}, SU = {};
+    let lost = false, lostTimer = null, listening = null;
 
-    if (gl) {
-      const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; };
-      const mk = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw gl.getProgramInfoLog(p); return p; };
+    // build (or rebuild) every gl object: programs, buffers, the b&w texture
+    function buildGL() {
+      gl = null;
+      try { gl = canvas.getContext('webgl', {antialias: true, alpha: true, premultipliedAlpha: false}) || canvas.getContext('experimental-webgl'); } catch (e) {}
+      if (gl && gl.isContextLost()) gl = null;
+      if (!gl) { mode = 'wipe'; return false; }
+      const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; };
+      const mk = (v, f) => { const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, v)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw gl.getProgramInfoLog(pr); return pr; };
       try {
         prog = mk(VS, FS); sprog = mk(SVS, SFS);
-      } catch (e) { console.warn('curl shader', e); gl = null; }
-    }
-    if (gl) {
+      } catch (e) { console.warn('curl shader', e); gl = null; mode = 'wipe'; return false; }
       const S = 72, uv = [], idx = [];
       for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) uv.push(i / S, j / S);
       for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const a = j * (S + 1) + i, b = a + 1, c = a + S + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
       nIdx = idx.length;
+      U = {}; SU = {};
       buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW);
       ibuf = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
       sbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sbuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -103,15 +107,58 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       for (const k of ['u_rect', 'u_view', 'u_F', 'u_n', 'u_R', 'u_tex', 'u_lift']) U[k] = gl.getUniformLocation(prog, k);
       SU.a_uv = gl.getAttribLocation(sprog, 'a_uv');
       for (const k of ['u_rect', 'u_view', 'u_F', 'u_n', 'u_R', 'u_k']) SU[k] = gl.getUniformLocation(sprog, k);
+      uploadTexture();
+      mode = 'gl';
+      return true;
+    }
+    function uploadTexture() {
+      if (!gl || gl.isContextLost()) return;
       tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bwImg);
+      if (bwImg.naturalWidth > 0) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bwImg);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); photo.classList.remove('gl'); gl = null; });
     }
+    const glOK = () => mode === 'gl' && gl && !lost && !gl.isContextLost();
+    // the plain <img> layers are the fallback whenever the gl sheet is not being drawn
+    function useFallback() { photo.classList.remove('gl'); }
+    function useGL() { if (glOK()) photo.classList.add('gl'); }
+
+    // a lost context: show the plain images right away. if the browser restores it, rebuild; if it never does,
+    // swap in a fresh canvas (a lost canvas can't hand out a new context) once the page is visible.
+    const onLost = e => {
+      e.preventDefault();
+      lost = true; useFallback(); draw();
+      clearTimeout(lostTimer);
+      lostTimer = setTimeout(() => { if (!dead && lost && !document.hidden) replaceCanvas(); }, 1200);
+    };
+    const onRestored = () => {
+      if (dead) return;
+      clearTimeout(lostTimer);
+      lost = false;
+      if (buildGL()) { useGL(); canvas.width = 0; draw(); }
+      else useFallback();
+    };
+    function listen(cv) {
+      if (listening === cv) return;
+      if (listening) { listening.removeEventListener('webglcontextlost', onLost); listening.removeEventListener('webglcontextrestored', onRestored); }
+      cv.addEventListener('webglcontextlost', onLost); cv.addEventListener('webglcontextrestored', onRestored);
+      listening = cv;
+    }
+    let replacements = 0, glRetries = 0;
+    function replaceCanvas() {
+      if (replacements >= 3) return;
+      replacements++;
+      const fresh = canvas.cloneNode(false);
+      canvas.parentNode.replaceChild(fresh, canvas);
+      canvas = fresh; listen(canvas);
+      lost = false;
+      if (buildGL()) { useGL(); canvas.width = 0; draw(); } else useFallback();
+    }
+    listen(canvas);
+    if (buildGL()) useGL(); else useFallback();
 
     // ---- state: o = corner offset from the bottom-right corner (css px, <= 0). spring toward target t.
     let rect = photo.getBoundingClientRect();
@@ -166,11 +213,11 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     function draw() {
       rect = photo.getBoundingClientRect();
       const f = fold();
-      const p = mode === 'gl' && gl ? f.progress : f.wipe;
+      const p = glOK() ? f.progress : f.wipe;
       paintBg(p);
       const peeled = p > 0.5;
       if (peeled !== lastPeel) { lastPeel = peeled; o.onPeel && o.onPeel(peeled); }
-      if (!(mode === 'gl' && gl)) { bwImg.style.clipPath = bwImg.style.webkitClipPath = `inset(0 ${(p * 100).toFixed(2)}% 0 0)`; return; }
+      if (!glOK()) { bwImg.style.clipPath = bwImg.style.webkitClipPath = `inset(0 ${(p * 100).toFixed(2)}% 0 0)`; return; }
       const dpr = Math.min(devicePixelRatio || 1, 2), vw = canvas.clientWidth, vh = canvas.clientHeight;
       if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) { canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr); }
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -214,15 +261,36 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     function peelTo(wantPeeled) {
       if (dead) return;
       state = wantPeeled ? 'peeled' : 'rest';
+      o.onState && o.onState(wantPeeled);
       setT(wantPeeled ? peelO() : restO(), wantPeeled ? 60 : 120);
     }
     // manual peel handle: the bottom-right corner area of the photo (and a little past its edges)
     function inCorner(x, y) {
       const r = photo.getBoundingClientRect();
       const reach = Math.min(110, Math.max(64, Math.min(r.width, r.height) * 0.3));
-      return x >= r.right - reach && y >= r.bottom - reach && x <= r.right + 28 && y <= r.bottom + 28;
+      if (x >= r.right - reach && y >= r.bottom - reach && x <= r.right + 28 && y <= r.bottom + 28) return true;
+      // partly peeled: the curled flap (the sheet folded back past the fold line) is a manual peel handle too
+      const f = fold();
+      if (f.progress > 0.03 && f.progress < 0.97 && x >= r.left && x <= r.right + 28 && y >= r.top && y <= r.bottom + 28) {
+        const d = (x - f.F[0]) * f.nx + (y - f.F[1]) * f.ny;
+        if (d > 0) return true;
+      }
+      return false;
     }
 
+    // ---- swipe test shared by the photo: vertical-ish (|dy| > |dx|, i.e. within 45° of vertical) and either
+    // |dy| >= 24px, or a fast flick (|dy| >= 10px at >= 0.3px/ms). returns +1 (finger up), -1 (finger down) or 0.
+    function swipeDir(e) {
+      let ex = e.clientX, ey = e.clientY;
+      if (e.type === 'pointercancel' && lastMoves.length) { ex = lastMoves[lastMoves.length - 1][0]; ey = lastMoves[lastMoves.length - 1][1]; }
+      const dx = ex - sx, dy = ey - sy;
+      if (!(Math.abs(dy) > Math.abs(dx))) return 0;
+      const a = lastMoves[0], b = lastMoves[lastMoves.length - 1];
+          let vy = lastMoves.length >= 2 ? (b[1] - a[1]) / Math.max(1, b[2] - a[2]) : 0;
+      vy = (ey - sy) / Math.max(1, performance.now() - st);   // whole gesture, including the release
+      if (Math.abs(dy) >= 24 || (Math.abs(dy) >= 12 && Math.abs(vy) >= 0.15)) return dy < 0 ? +1 : -1;
+      return 0;
+    }
     // ---- gestures
     let sx = 0, sy = 0, st = 0, o0 = [0, 0], pid = null, moved = false, lastMoves = [], corner = false, vertical = false;
     const onDown = e => {
@@ -248,23 +316,24 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       setT([Math.min(-0.5, base[0] + dx * k), Math.min(-0.5, base[1] + dy * k)], 900);
     };
     photo.addEventListener('pointermove', onMove);
+    const blockTouch = e => { if (e.cancelable && pid !== null) e.preventDefault(); };
+    photo.addEventListener('touchmove', blockTouch, {passive: false});
     const up = e => {
       if (e.pointerId !== pid) return;
       pid = null; dragging = false; photo.classList.remove('dragging');
       if (vertical) {
         vertical = false;
-        const dx = e.clientX - sx, dy = e.clientY - sy;
         // settle the sheet back where it was (it never followed this drag)
         setT(state === 'peeled' ? peelO() : restO(), 140);
-        if (e.type === 'pointercancel') return;
-        const a = lastMoves[0], b = lastMoves[lastMoves.length - 1], dtm = Math.max(1, b[2] - a[2]);
-        const vy = (b[1] - a[1]) / dtm;
-        if (Math.abs(dy) > Math.abs(dx) && (Math.abs(dy) >= 40 || Math.abs(vy) > 0.45)) o.onVerticalSwipe && o.onVerticalSwipe(dy < 0 ? +1 : -1);
-        return;
+        const dir = swipeDir(e);
+        if (dir) o.onVerticalSwipe && o.onVerticalSwipe(dir);
+        return;                                   // a swipe never toggles the peel like a tap
       }
-      const f = fold(), p = mode === 'gl' && gl ? f.progress : f.wipe;
-      if (!moved) { // tap toggles
+      const f = fold(), p = glOK() ? f.progress : f.wipe;
+      if (!moved) { // tap toggles (only a real release; a cancelled touch is not a tap)
+        if (e.type === 'pointercancel') return;
         if (state === 'peeled') { state = 'rest'; setT(restO(), 120); } else { state = 'peeled'; setT(peelO(), 60); }
+        o.onState && o.onState(state === 'peeled');
         return;
       }
       const a = lastMoves[0], b = lastMoves[lastMoves.length - 1], dtm = Math.max(1, b[2] - a[2]);
@@ -272,34 +341,56 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const flickOff = vxp + vyp < -1.1, flickBack = vxp + vyp > 1.1;
       if ((p > 0.5 && !flickBack) || flickOff) { state = 'peeled'; setT(peelO(), 60); }
       else { state = 'rest'; setT(restO(), 140); }
+      o.onState && o.onState(state === 'peeled');
     };
     photo.addEventListener('pointerup', up); photo.addEventListener('pointercancel', up);
     const onResize = () => { if (!dead) setT(state === 'peeled' ? peelO() : restO(), 400); };
     addEventListener('resize', onResize);
 
-    if (mode === 'gl' && gl) {
-      draw(); photo.classList.add('gl');
-    }
+
     // arrive flat, then lift the corner a touch so it reads as grabbable, with one small breath
     if (o.startPeeled) { state = 'peeled'; const r = peelO(); ox = tx = r[0]; oy = ty = r[1]; draw(); }
     else if (o.intro === false) { const r = restO(); ox = tx = r[0]; oy = ty = r[1]; draw(); }
     else { ox = -0.6; oy = -0.6; setT(restO(), 90); }
     if (o.intro !== false) setTimeout(() => { if (!dead && !dragging && state === "rest") { const r = restO(); setT([r[0] * 1.9, r[1] * 1.9], 110); setTimeout(() => { if (!dead && !dragging && state === "rest") setT(restO(), 110); }, 520); } }, 1500);
 
-    window.__curl = { mode: () => (mode === 'gl' && gl ? 'gl' : 'wipe'), state: () => state, progress: () => { const f = fold(); return mode === 'gl' && gl ? f.progress : f.wipe; } };
+    window.__curl = { mode: () => (glOK() ? 'gl' : 'wipe'), state: () => state, progress: () => { const f = fold(); return glOK() ? f.progress : f.wipe; } };
     return {
       destroy() {
         dead = true; removeEventListener('resize', onResize);
+      clearTimeout(lostTimer);
+      if (listening) { listening.removeEventListener('webglcontextlost', onLost); listening.removeEventListener('webglcontextrestored', onRestored); listening = null; }
         photo.removeEventListener('pointerdown', onDown); photo.removeEventListener('pointermove', onMove);
         photo.removeEventListener('pointerup', up); photo.removeEventListener('pointercancel', up);
+        photo.removeEventListener('touchmove', blockTouch);
         photo.classList.remove('gl');
         if (gl) { gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
         bwImg.style.clipPath = bwImg.style.webkitClipPath = '';
       },
       redraw() { if (!dead) draw(); },
+      // called when the page comes back (tab visible again, bfcache restore, orientation/resize)
+      resume() {
+        if (dead) return;
+        const cv = document.getElementById('gl');
+        if (cv && cv !== canvas) { canvas = cv; listen(canvas); }   // canvas was swapped elsewhere
+        if (lost || (gl && gl.isContextLost())) {
+          lost = true; useFallback();
+          if (gl && !gl.isContextLost()) { onRestored(); return; }
+          if (!document.hidden) replaceCanvas();
+          else draw();
+          return;
+        }
+        if (!gl && !document.hidden && glRetries < 2) {   // no context yet (e.g. creation failed while hidden): retry when visible
+          glRetries++;
+          if (buildGL()) { useGL(); canvas.width = 0; }
+        }
+        if (glOK()) { uploadTexture(); useGL(); }
+        draw();
+      },
+      refreshTexture() { if (!dead && glOK()) { uploadTexture(); draw(); } },
       peelTo,
       peeled: () => state === 'peeled',
-      mode: () => (mode === 'gl' && gl ? 'gl' : 'wipe'),
+      mode: () => (glOK() ? 'gl' : 'wipe'),
     };
   }
   window.Curl = {init};

@@ -60,6 +60,7 @@
       </div>
       <div class="zone bottom"><button class="hint down" type="button" aria-label="older day">${ARROW('down')}</button></div>`;
     el.querySelector('.color').src = d.color; el.querySelector('.bw').src = d.bw;
+    el.querySelector('.color').dataset.src = d.color; el.querySelector('.bw').dataset.src = d.bw;
     el.querySelector('.b .l1').textContent = simLine(d, d.bw_sim);
     el.querySelector('.b .l2').textContent = streakText(d);
     el.querySelector('.c .l1').textContent = simLine(d, d.color_sim || d.bw_sim);
@@ -126,27 +127,74 @@
   // show a slide's color print directly (no webgl sheet) while a peeled day slides in / out
   function showColorDom(i, on) { slides[i].querySelector('.photo').classList.toggle('show-color', on); }
 
+  // make sure an <img> is loaded and decoded. one retry (fresh request) if it failed or never arrived.
+  const loaded = im => im.complete && im.naturalWidth > 0;
+  async function ensureImage(im, retried = false) {
+    try {
+      if (!loaded(im)) {
+        await new Promise((res, rej) => {
+          const t = setTimeout(() => rej(new Error('timeout')), 15000);
+          im.addEventListener('load', () => { clearTimeout(t); res(); }, {once: true});
+          im.addEventListener('error', () => { clearTimeout(t); rej(new Error('error')); }, {once: true});
+          if (loaded(im)) { clearTimeout(t); res(); }          // finished between the check and the listeners
+          else if (im.complete) { clearTimeout(t); rej(new Error('broken')); }
+        });
+      }
+      await im.decode();
+      return true;
+    } catch (e) {
+      if (retried) return false;
+      const src = im.dataset.src || im.getAttribute('src');
+      im.dataset.src = src;
+      im.removeAttribute('src');
+      im.src = src + (src.includes('?') ? '&' : '?') + 'r=1';
+      return ensureImage(im, true);
+    }
+  }
+
   async function startCurl(intro, startPeeled = false) {
     const my = ++gen;
     const s = slides[cur], photo = s.querySelector('.photo');
     const bw = s.querySelector('.bw'), color = s.querySelector('.color');
-    await Promise.all([bw, color].map(im => im.decode().catch(() => {})));
+    await Promise.all([bw, color].map(im => ensureImage(im)));
     if (my !== gen) return;
-    if (curl) curl.destroy();
+    if (curl) { curl.destroy(); curl = null; }
     curl = Curl.init({photo, bwImg: bw, tint: days[cur].tint, intro: startPeeled ? false : intro, startPeeled,
-      onPeel: p => { s.classList.toggle('peeled', p); if (p !== peeled) { peeled = p; setUrl(cur, false); updateHints(); } },
-      onVerticalSwipe: dir => step(dir)});
+      onPeel: p => {
+        s.classList.toggle('peeled', p);
+      },
+      onVerticalSwipe: dir => step(dir),
+      onState: want => { if (want !== peeled) { peeled = want; setUrl(cur, false); updateHints(); } }});
     photo.classList.remove('show-color');
     updateHints();
   }
   // one step along the sequence. dir +1 = forward (older), -1 = back (newer)
+  // one swipe = one step. while a day-slide runs or within 250ms of the last step, keep at most one queued step
+  // and run it as soon as the lock ends, so a quick second swipe is never swallowed.
+  let stepLockUntil = 0, queuedStep = null, queueTimer = null;
+  function flushQueue() {
+    queueTimer = null;
+    if (queuedStep === null) return;
+    if (busy || anim) { queueTimer = setTimeout(flushQueue, 60); return; }
+    const wait = stepLockUntil - performance.now();
+    if (wait > 0) { queueTimer = setTimeout(flushQueue, wait); return; }
+    const d = queuedStep; queuedStep = null;
+    step(d);
+  }
   function step(dir, {push = true} = {}) {
-    if (busy || anim) return;
+    const now = performance.now();
+    if (busy || anim || now < stepLockUntil) {
+      if (queuedStep === null) { queuedStep = dir; if (!queueTimer) queueTimer = setTimeout(flushQueue, 60); }
+      return;
+    }
+    stepLockUntil = now + 250;
     const st = stageOf(cur, peeled), next = st + dir;
     if (next < 0 || next > MAX_STAGE) return;          // ends: newest b&w going back, oldest color going forward
     const ti = dayOfStage(next), tc = colorOfStage(next);
     if (ti === cur) {                                   // same day: animate the peel / fold
+      peeled = tc;                                      // logical stage updates now, so the next swipe sees it
       if (curl) curl.peelTo(tc);
+      setUrl(cur, false); updateHints();
       return;
     }
     slideToDay(ti, tc, {push});
@@ -194,37 +242,45 @@
   }
 
   // ---- vertical swipes above / below the photo step the sequence (swipes on the photo are classified in curl.js)
+  // vertical-ish = |dy| > |dx| (within 45° of vertical); counts when |dy| >= 24px, or a fast flick (|dy| >= 10px, >= 0.3px/ms)
+  function swipeDirFrom(x0, y0, ex, ey, moves) {
+    const dx = ex - x0, dy = ey - y0;
+    if (!(Math.abs(dy) > Math.abs(dx))) return 0;
+    const v = moves.length ? dy / Math.max(1, performance.now() - moves[0][2]) : 0;   // whole gesture, including the release
+    if (Math.abs(dy) >= 24 || (Math.abs(dy) >= 12 && Math.abs(v) >= 0.15)) return dy < 0 ? +1 : -1;
+    return 0;
+  }
   let g = null, suppressClick = false;
   document.addEventListener('pointerdown', e => {
     const ph = slides[cur].querySelector('.photo').getBoundingClientRect();
     const onPhoto = e.clientY >= ph.top && e.clientY <= ph.bottom && e.clientX >= ph.left && e.clientX <= ph.right;
     if (onPhoto) return;
-    g = {id: e.pointerId, y0: e.clientY, x0: e.clientX, moves: [], locked: false, hint: e.target.closest('.hint')};
+    g = {id: e.pointerId, y0: e.clientY, x0: e.clientX, moves: [[e.clientX, e.clientY, performance.now()]], moved: false, hint: e.target.closest('.hint')};
   });
   document.addEventListener('pointermove', e => {
     if (!g || e.pointerId !== g.id) return;
-    const dy = e.clientY - g.y0, dx = e.clientX - g.x0;
-    if (!g.locked) { if (Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(dx)) return; g.locked = true; }
-    g.moves.push([e.clientY, performance.now()]); if (g.moves.length > 5) g.moves.shift();
-  });
+    if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 6) g.moved = true;
+    g.moves.push([e.clientX, e.clientY, performance.now()]); if (g.moves.length > 6) g.moves.shift();
+  }, {passive: true});
   const endG = e => {
     if (!g || e.pointerId !== g.id) return;
     const gg = g; g = null;
-    if (!gg.locked) {
+    let ex = e.clientX, ey = e.clientY;
+    if (e.type === 'pointercancel' && gg.moves.length) { ex = gg.moves[gg.moves.length - 1][0]; ey = gg.moves[gg.moves.length - 1][1]; }
+    if (!gg.moved) {
       // a tap on an arrow steps the sequence: up arrow = back (newer), down arrow = forward (older)
       if (gg.hint && !gg.hint.hidden && e.type === 'pointerup') { suppressClick = true; setTimeout(() => { suppressClick = false; }, 350); step(gg.hint.classList.contains('up') ? -1 : +1); }
       return;
     }
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 350);
-    if (e.type === 'pointercancel') return;
-    const dy = e.clientY - gg.y0, dx = e.clientX - gg.x0;
-    let v = 0; if (gg.moves.length >= 2) { const a = gg.moves[0], b = gg.moves[gg.moves.length - 1]; v = (b[0] - a[0]) / Math.max(1, b[1] - a[1]); }
-    if (Math.abs(dy) <= Math.abs(dx)) return;                          // horizontal: ignore
-    if (!(Math.abs(dy) >= 40 || Math.abs(v) > 0.45)) return;           // small move: ignore
-    step(dy < 0 ? +1 : -1);                                            // finger up = forward (older), finger down = back (newer)
+    const dir = swipeDirFrom(gg.x0, gg.y0, ex, ey, gg.moves);
+    if (dir) step(dir);                                               // finger up = forward (older), finger down = back (newer)
   };
   document.addEventListener('pointerup', endG); document.addEventListener('pointercancel', endG);
+
+  // never let Safari scroll, bounce or pull-to-refresh on the day page
+  document.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, {passive: false});
 
   // desktop: arrow keys + mouse wheel (debounced, one step per gesture). up = back (newer), down = forward (older)
   addEventListener('keydown', e => {
@@ -255,6 +311,24 @@
     peeled = c; cur = i; place(0); setUrl(cur, false); startCurl(false, c);
   });
   addEventListener('resize', () => { fitAll(); place(0); });
+
+  // ---- coming back to the tab (iOS Safari can drop the webgl context or decoded images while backgrounded)
+  let resuming = false;
+  async function resumePage() {
+    if (document.hidden || resuming) return;
+    resuming = true;
+    try {
+      fitAll(); place(0);
+      const s = slides[cur], imgs = [s.querySelector('.bw'), s.querySelector('.color')];
+      const results = await Promise.all(imgs.map(im => ensureImage(im)));
+      if (curl) { curl.resume(); if (results.some(Boolean)) curl.refreshTexture(); }
+      else startCurl(false, peeled);
+    } finally { resuming = false; }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resumePage(); });
+  addEventListener('pageshow', e => { if (e.persisted) resumePage(); });
+  addEventListener('focus', () => resumePage());
+  addEventListener('orientationchange', () => setTimeout(resumePage, 250));
 
   fitAll();
   place(0);

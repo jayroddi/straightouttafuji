@@ -32,6 +32,27 @@
     a.innerHTML = `<img class="b" loading="lazy" alt="" src="${d.thumb_bw}"><img class="c" loading="lazy" alt="" src="${d.thumb_color}"><span class="n">${String(d.streak).padStart(5, '0')}</span>`;
     g.appendChild(a);
   }
+  // coming back to the tab: reload any thumbnail that failed or lost its decoded image (one retry each)
+  const fixThumbs = () => {
+    if (document.hidden) return;
+    g.querySelectorAll('img').forEach(im => {
+      if (im.complete && im.naturalWidth === 0 && !im.dataset.retried) {
+        im.dataset.retried = '1';
+        const src = im.getAttribute('src');
+        im.src = src + (src.includes('?') ? '&' : '?') + 'r=1';
+      } else if (im.decode) im.decode().catch(() => {});
+    });
+  };
+  g.addEventListener('error', e => {
+    const im = e.target;
+    if (im.tagName === 'IMG' && !im.dataset.retried) {
+      im.dataset.retried = '1';
+      const src = im.getAttribute('src');
+      setTimeout(() => { im.src = src + (src.includes('?') ? '&' : '?') + 'r=1'; }, 500);
+    }
+  }, true);
+  document.addEventListener('visibilitychange', fixThumbs);
+  addEventListener('pageshow', e => { if (e.persisted) fixThumbs(); });
 })();
 </script>
 </body>
