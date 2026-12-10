@@ -145,8 +145,11 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const lum = TINT_MODE ? 0.914 : 0.914 - t * 0.86;
       const v = Math.round(255 * lum);
       document.documentElement.style.setProperty('--fg', `${v} ${v} ${v}`);
-      // keep arrows / hints readable through the crossover where bg is mid gray
-      const arrow = TINT_MODE ? .26 : .26 + .4 * Math.max(0, 1 - Math.abs(e - .5) / .3);
+      // arrows: pure white on black -> pure black on white, same crossover curve as the text, full opacity.
+      // (old tint mode keeps the faint off-white arrows)
+      const av = TINT_MODE ? v : Math.round(255 * (1 - t));
+      document.documentElement.style.setProperty('--arrow-c', `${av} ${av} ${av}`);
+      const arrow = TINT_MODE ? .26 : 1;
       document.documentElement.style.setProperty('--arrow-a', arrow.toFixed(3));
       // white mode: text crosses the background around the middle of the peel, so give it a soft halo there
       // (dark halo while the text is still light, light halo once it has turned dark). fades in and out around the crossover.
@@ -207,12 +210,26 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     }
     function kick() { if (dead) return; if (!running) { running = true; requestAnimationFrame(frame); } }
 
+    // ---- programmatic peel / fold (sequence navigation): same spring targets as a released manual peel
+    function peelTo(wantPeeled) {
+      if (dead) return;
+      state = wantPeeled ? 'peeled' : 'rest';
+      setT(wantPeeled ? peelO() : restO(), wantPeeled ? 60 : 120);
+    }
+    // manual peel handle: the bottom-right corner area of the photo (and a little past its edges)
+    function inCorner(x, y) {
+      const r = photo.getBoundingClientRect();
+      const reach = Math.min(110, Math.max(64, Math.min(r.width, r.height) * 0.3));
+      return x >= r.right - reach && y >= r.bottom - reach && x <= r.right + 28 && y <= r.bottom + 28;
+    }
+
     // ---- gestures
-    let sx = 0, sy = 0, st = 0, o0 = [0, 0], pid = null, moved = false, lastMoves = [];
+    let sx = 0, sy = 0, st = 0, o0 = [0, 0], pid = null, moved = false, lastMoves = [], corner = false, vertical = false;
     const onDown = e => {
       if (pid !== null) return;
       pid = e.pointerId; try { photo.setPointerCapture(pid); } catch (_) {}
       sx = e.clientX; sy = e.clientY; st = performance.now(); moved = false; lastMoves = [[sx, sy, st]];
+      corner = inCorner(sx, sy); vertical = false;
       o0 = [ox, oy]; dragging = true; photo.classList.add('dragging');
       e.preventDefault();
     };
@@ -222,6 +239,9 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const dx = e.clientX - sx, dy = e.clientY - sy;
       if (Math.hypot(dx, dy) > 6) moved = true;
       const now = performance.now(); lastMoves.push([e.clientX, e.clientY, now]); if (lastMoves.length > 6) lastMoves.shift();
+      // outside the corner, a vertical-dominant drag is a sequence swipe, not a manual peel
+      if (!corner && !vertical && moved && Math.abs(dy) > Math.abs(dx)) { vertical = true; dragging = false; photo.classList.remove('dragging'); }
+      if (vertical) return;
       if (!moved) return;
       const k = state === 'peeled' ? 2.6 : 1;              // bringing it back from off-screen needs less travel
       const base = state === 'peeled' ? peelO() : o0;
@@ -231,6 +251,17 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     const up = e => {
       if (e.pointerId !== pid) return;
       pid = null; dragging = false; photo.classList.remove('dragging');
+      if (vertical) {
+        vertical = false;
+        const dx = e.clientX - sx, dy = e.clientY - sy;
+        // settle the sheet back where it was (it never followed this drag)
+        setT(state === 'peeled' ? peelO() : restO(), 140);
+        if (e.type === 'pointercancel') return;
+        const a = lastMoves[0], b = lastMoves[lastMoves.length - 1], dtm = Math.max(1, b[2] - a[2]);
+        const vy = (b[1] - a[1]) / dtm;
+        if (Math.abs(dy) > Math.abs(dx) && (Math.abs(dy) >= 40 || Math.abs(vy) > 0.45)) o.onVerticalSwipe && o.onVerticalSwipe(dy < 0 ? +1 : -1);
+        return;
+      }
       const f = fold(), p = mode === 'gl' && gl ? f.progress : f.wipe;
       if (!moved) { // tap toggles
         if (state === 'peeled') { state = 'rest'; setT(restO(), 120); } else { state = 'peeled'; setT(peelO(), 60); }
@@ -250,7 +281,8 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       draw(); photo.classList.add('gl');
     }
     // arrive flat, then lift the corner a touch so it reads as grabbable, with one small breath
-    if (o.intro === false) { const r = restO(); ox = tx = r[0]; oy = ty = r[1]; draw(); }
+    if (o.startPeeled) { state = 'peeled'; const r = peelO(); ox = tx = r[0]; oy = ty = r[1]; draw(); }
+    else if (o.intro === false) { const r = restO(); ox = tx = r[0]; oy = ty = r[1]; draw(); }
     else { ox = -0.6; oy = -0.6; setT(restO(), 90); }
     if (o.intro !== false) setTimeout(() => { if (!dead && !dragging && state === "rest") { const r = restO(); setT([r[0] * 1.9, r[1] * 1.9], 110); setTimeout(() => { if (!dead && !dragging && state === "rest") setT(restO(), 110); }, 520); } }, 1500);
 
@@ -265,6 +297,8 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
         bwImg.style.clipPath = bwImg.style.webkitClipPath = '';
       },
       redraw() { if (!dead) draw(); },
+      peelTo,
+      peeled: () => state === 'peeled',
       mode: () => (mode === 'gl' && gl ? 'gl' : 'wipe'),
     };
   }
