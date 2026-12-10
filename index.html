@@ -17,18 +17,21 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261210193030">
+<link rel="stylesheet" href="style.css?v=20261210200740">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
 <header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
 <main class="stage" id="stage"></main>
+<div class="band band-top" aria-hidden="true"></div>
+<div class="band band-bottom" aria-hidden="true"></div>
 <div class="hints" id="hints"><button class="hint up" type="button" aria-label="newer day"></button><button class="hint down" type="button" aria-label="older day"></button></div>
-<script src="curl.js?v=20261210193030"></script>
+<script src="curl.js?v=20261210200740"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261210193030', {cache: 'no-cache'})).json();   // oldest -> newest
+  const days = await (await fetch('days.json?v=20261210200740', {cache: 'no-cache'})).json();   // oldest -> newest
   const qs = new URLSearchParams(location.search);
+  const WANT_COLOR = qs.get('c') === '1';
   const TINT = qs.get('bg') === 'tint';
   const pad5 = n => String(n).padStart(5, '0');
   // caption line 2: "<date> // streak: 00001"; after a streak break (gap format): "<date> // snap: 00005 // streak: 00002"
@@ -51,6 +54,12 @@
 
   const stage = document.getElementById('stage');
   const ARROW = dir => `<svg viewBox="0 0 24 14" aria-hidden="true"><path d="${dir === 'up' ? 'M2 12 L12 2 L22 12' : 'M2 2 L12 12 L22 2'}"/></svg>`;
+  const INITIAL_CUR = (() => {   // which day the url asks for (needed before slides exist, to prioritise its b&w)
+    const q = new URLSearchParams(location.search).get('d') || location.hash.replace(/^#/, '');
+    let i = days.findIndex(d => d.date === q);
+    if (i < 0) i = days.findIndex(d => d.n === q);
+    return i < 0 ? days.length - 1 : i;
+  })();
   function makeSlide(i) {
     const d = days[i];
     const el = document.createElement('section');
@@ -62,7 +71,10 @@
         <div class="cap"><span class="b"><span class="l1"></span><span class="l2"></span></span><span class="c"><span class="l1"></span><span class="l2"></span></span></div>
       </div>
       <div class="zone bottom"></div>`;
-    el.querySelector('.color').src = d.color; el.querySelector('.bw').src = d.bw;
+    // b&w loads first (high priority); the color print is requested once the b&w has decoded (and is hidden until drawn)
+    // only the day being opened loads its b&w up front; the other days' b&w load once it has been drawn
+    if (i === INITIAL_CUR) el.querySelector('.bw').src = d.bw;
+    el.querySelector('.bw').setAttribute('fetchpriority', i === INITIAL_CUR ? 'high' : 'low');
     el.querySelector('.color').dataset.src = d.color; el.querySelector('.bw').dataset.src = d.bw;
     el.querySelector('.b .l1').textContent = simLine(d, d.bw_sim);
     el.querySelector('.b .l2').textContent = streakText(d);
@@ -165,12 +177,14 @@
   function showColorDom(i, on) { slides[i].querySelector('.photo').classList.toggle('show-color', on); }
 
   // make sure an <img> is loaded and decoded. one retry (fresh request) if it failed or never arrived.
+  // (naturalWidth > 0 alone is not enough: under a slow network an <img> can report its size while still downloading)
   const loaded = im => im.complete && im.naturalWidth > 0;
   async function ensureImage(im, retried = false) {
     try {
       if (!loaded(im)) {
         await new Promise((res, rej) => {
-          const t = setTimeout(() => rej(new Error('timeout')), 15000);
+          // a slow but progressing download is not a failure: only give up (and retry) if nothing arrived at all
+          const t = setTimeout(() => { if (im.naturalWidth > 0 && !im.complete) { im.addEventListener('load', () => res(), {once: true}); } else rej(new Error('timeout')); }, 15000);
           im.addEventListener('load', () => { clearTimeout(t); res(); }, {once: true});
           im.addEventListener('error', () => { clearTimeout(t); rej(new Error('error')); }, {once: true});
           if (loaded(im)) { clearTimeout(t); res(); }          // finished between the check and the listeners
@@ -189,20 +203,66 @@
     }
   }
 
+  // ---- photo readiness: never show the color print before the b&w sheet on a b&w stage
+  const colorRequested = new Set();
+  function requestColor(i) {
+    if (colorRequested.has(i)) return;
+    colorRequested.add(i);
+    const c = slides[i].querySelector('.color');
+    if (!c.getAttribute('src')) c.src = c.dataset.src;
+  }
+  // mark a photo as drawn. colorStage = this slide is being shown as the color print (peeled) directly.
+  function markPhotoReady(i, colorStage = false) {
+    const photo = slides[i].querySelector('.photo');
+    photo.classList.add('bw-drawn');
+    photo.classList.add('ready');
+    // now that the b&w is on screen (or the color stage is showing), fetch the color prints: this day first, then the rest
+    requestColor(i);
+    days.forEach((_, j) => { if (j !== i) requestColor(j); });
+    requestOtherBw();
+  }
+  let othersRequested = false;
+  function requestOtherBw() {
+    if (othersRequested) return;
+    othersRequested = true;
+    slides.forEach(s => { const b = s.querySelector('.bw'); if (!b.getAttribute('src')) b.src = b.dataset.src; });
+  }
+  // a color-state photo is ready once its color print is decoded
+  async function readyWhenColorDecoded(i) {
+    const c = slides[i].querySelector('.color');
+    requestColor(i);
+    await ensureImage(c);
+    slides[i].querySelector('.photo').classList.add('ready');
+    requestOtherBw();
+    days.forEach((_, j) => { if (j !== i) requestColor(j); });
+  }
+
   async function startCurl(intro, startPeeled = false) {
     const my = ++gen;
     const s = slides[cur], photo = s.querySelector('.photo');
     const bw = s.querySelector('.bw'), color = s.querySelector('.color');
-    await Promise.all([bw, color].map(im => ensureImage(im)));
-    if (my !== gen) return;
+    if (startPeeled) {
+      // color-state load: the color print shows as soon as it is decoded; the b&w sheet (gl) is built once the b&w arrives
+      requestColor(cur);
+      await ensureImage(color);
+      if (my !== gen) return;
+      readyWhenColorDecoded(cur);
+      if (!loaded(bw)) { ensureImage(bw).then(ok => { if (ok && my === gen && !curl) startCurl(false, true); }); return; }
+    } else {
+      // b&w first: only the b&w has to be decoded before the sheet is built (the color print is fetched afterwards)
+      await ensureImage(bw);
+      if (my !== gen) return;
+    }
     if (curl) { curl.destroy(); curl = null; }
     curl = Curl.init({photo, bwImg: bw, tint: days[cur].tint, intro: startPeeled ? false : intro, startPeeled,
       onPeel: p => {
         s.classList.toggle('peeled', p);
       },
       onVerticalSwipe: dir => step(dir),
-      onState: want => { if (want !== peeled) { peeled = want; setUrl(cur, false); updateHints(); } }});
-    photo.classList.remove('show-color');
+      onState: want => { if (want !== peeled) { peeled = want; setUrl(cur, false); updateHints(); } },
+      onDrawn: () => { if (startPeeled) readyWhenColorDecoded(cur); else markPhotoReady(cur); }});
+    photo.classList.toggle('show-color', startPeeled);   // peeled stage: the color print is shown directly
+    if (startPeeled) { requestColor(cur); readyWhenColorDecoded(cur); }
     updateHints();
   }
   // one step along the sequence. dir +1 = forward (older), -1 = back (newer)
@@ -245,8 +305,15 @@
     { const st = stageOf(target, color); hintUp.classList.toggle('off', st <= 0); hintDown.classList.toggle('off', st >= MAX_STAGE); }
     if (curl) { curl.destroy(); curl = null; }
     showColorDom(cur, peeled);   // keep the outgoing day looking as it was
-    if (color) { setWhiteBlend(target); slides[target].classList.add('peeled'); showColorDom(target, true); }
-    else resetBlend();
+    if (color) { setWhiteBlend(target); slides[target].classList.add('peeled'); showColorDom(target, true); requestColor(target); readyWhenColorDecoded(target); }
+    else {
+      resetBlend();
+      // incoming b&w day: show its plain b&w <img> as soon as it is decoded (the color print under it stays hidden
+      // until the sheet is drawn); if it is not decoded yet the photo stays hidden rather than showing color
+      const tbw = slides[target].querySelector('.bw');
+      if (!tbw.getAttribute('src')) tbw.src = tbw.dataset.src;
+      if (loaded(tbw)) markPhotoReady(target); else ensureImage(tbw).then(ok => { if (ok) markPhotoReady(target); });
+    }
     peeled = color;
     const H = innerHeight;
     animate(0, dir * H, () => {
@@ -263,6 +330,7 @@
     document.body.style.background = s; document.documentElement.style.background = s;
     const hex = '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
     if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
+    document.querySelectorAll('.band').forEach(b => { b.style.backgroundColor = s; });
   }
   function resetBlend() {
     setChrome([0, 0, 0]);
@@ -369,7 +437,8 @@
     resuming = true;
     try {
       fitAll(); place(0);
-      const s = slides[cur], imgs = [s.querySelector('.bw'), s.querySelector('.color')];
+      const s = slides[cur], col = s.querySelector('.color');
+      const imgs = [s.querySelector('.bw'), ...(col.getAttribute('src') ? [col] : [])];   // don't start the color print early
       const results = await Promise.all(imgs.map(im => ensureImage(im)));
       if (curl) { curl.resume(); if (results.some(Boolean)) curl.refreshTexture(); }
       else startCurl(false, peeled);
@@ -383,7 +452,7 @@
   fitAll();
   place(0);
   setUrl(cur, false);
-  if (peeled) { setWhiteBlend(); slides[cur].classList.add('peeled'); }
+  if (peeled) { setWhiteBlend(); slides[cur].classList.add('peeled'); slides[cur].querySelector('.photo').classList.add('show-color'); requestColor(cur); }
   startCurl(true, peeled);
   window.__nav = {cur: () => cur, date: () => days[cur].date, stage: () => stageOf(cur, peeled), peeled: () => peeled};
 })();

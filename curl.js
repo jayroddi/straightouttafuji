@@ -82,6 +82,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     let gl = null;
     let mode = 'wipe';
     let prog, sprog, buf, ibuf, nIdx, tex, sbuf, U = {}, SU = {};
+    let texReady = false;
     let lost = false, lostTimer = null, listening = null;
 
     // build (or rebuild) every gl object: programs, buffers, the b&w texture
@@ -115,7 +116,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       if (!gl || gl.isContextLost()) return;
       tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-      if (bwImg.naturalWidth > 0) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bwImg);
+      if (bwImg.naturalWidth > 0) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bwImg); texReady = true; }
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -124,7 +125,17 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     const glOK = () => mode === 'gl' && gl && !lost && !gl.isContextLost();
     // the plain <img> layers are the fallback whenever the gl sheet is not being drawn
     function useFallback() { photo.classList.remove('gl'); }
-    function useGL() { if (glOK()) photo.classList.add('gl'); }
+    // only hand the b&w sheet over to gl once a gl frame with the b&w texture has actually been drawn,
+    // so the plain b&w <img> keeps covering the color print until then
+    function useGL() { if (glOK() && texReady) photo.classList.add('gl'); }
+    let drawn = false;
+    function reportDrawn() {
+      if (drawn) return;
+      if (glOK()) { if (!texReady) return; }
+      else if (!(bwImg.complete && bwImg.naturalWidth > 0)) return;
+      drawn = true;
+      o.onDrawn && o.onDrawn(glOK() ? 'gl' : 'img');
+    }
 
     // a lost context: show the plain images right away. if the browser restores it, rebuild; if it never does,
     // swap in a fresh canvas (a lost canvas can't hand out a new context) once the page is visible.
@@ -180,6 +191,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     }
 
     const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
+    const bands = [...document.querySelectorAll('.band')];
     // progress of the resting pose (a small resting curl), so the blend can start from pure black at rest
     function restProgress() {
       const g = geo(), r = restO();
@@ -203,6 +215,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       // which sits in the page underneath it)
       const hex = '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
       if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
+      bands.forEach(b => { b.style.backgroundColor = s; });
       // text: white on black -> black on white (white default). in tint mode the background stays dark, so text stays light.
       const k = 9, sg = x => 1 / (1 + Math.exp(-k * (x - 0.5)));
       const t = (sg(e) - sg(0)) / (sg(1) - sg(0));          // s-curve, 0 at rest, 1 when peeled
@@ -234,7 +247,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       paintBg(p);
       const peeled = p > 0.5;
       if (peeled !== lastPeel) { lastPeel = peeled; o.onPeel && o.onPeel(peeled); }
-      if (!glOK()) { bwImg.style.clipPath = bwImg.style.webkitClipPath = `inset(0 ${(p * 100).toFixed(2)}% 0 0)`; return; }
+      if (!glOK()) { bwImg.style.clipPath = bwImg.style.webkitClipPath = `inset(0 ${(p * 100).toFixed(2)}% 0 0)`; reportDrawn(); return; }
       const dpr = Math.min(devicePixelRatio || 1, 2), vw = canvas.clientWidth, vh = canvas.clientHeight;
       if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) { canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr); }
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -255,6 +268,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       gl.uniform4fv(U.u_rect, rectv); gl.uniform2f(U.u_view, vw, vh); gl.uniform2fv(U.u_F, f.F); gl.uniform2f(U.u_n, f.nx, f.ny); gl.uniform1f(U.u_R, R);
       gl.uniform1f(U.u_lift, Math.min(1, f.x / (R * 3)));
       gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_SHORT, 0);
+      reportDrawn();
     }
 
     let tPrev = 0;

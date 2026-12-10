@@ -81,3 +81,18 @@ body.archive{--fg:233 230 223}
 /* never let the title crowd archive on narrow windows */
 .bar .title{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .bar{column-gap:16px}
+
+/* load order: on a b&w-state load the color print under the b&w sheet stays hidden until the b&w sheet is decoded AND
+   drawn (class bw-drawn, set by js after the first drawn frame). the photo fades in as a whole once ready (class ready).
+   a color-state load (&c=1, body.want-color) or a peeled slide shows the color print directly, so it is exempt. */
+.photo{opacity:0}
+.photo.ready{opacity:1;transition:opacity .25s ease}
+.photo .color{visibility:hidden}
+.photo.bw-drawn .color,.photo.show-color .color{visibility:visible}
+
+/* iOS 26 Safari bar tint donors: thin fixed full-width strips pinned to the top and bottom edges. Safari 26 ignores
+   theme-color and tints each bar from the fixed/sticky element at that edge; a full-screen fixed layer (our canvas,
+   body.day) is read once, a thin strip is re-read as its background-color changes. same color as the page, so invisible. */
+.band{position:fixed;left:0;right:0;height:12px;z-index:50;background:#000}
+.band-top{top:0}
+.band-bottom{bottom:0}
