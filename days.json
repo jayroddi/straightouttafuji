@@ -15,7 +15,10 @@
   "thumb_color": "img/t/001-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#253b16"
+  "tint": "#253b16",
+  "streak": 1,
+  "count": 1,
+  "caption_format": "streak"
  },
  {
   "n": "002",
@@ -33,7 +36,10 @@
   "thumb_color": "img/t/002-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#3b2b16"
+  "tint": "#3b2b16",
+  "streak": 2,
+  "count": 2,
+  "caption_format": "streak"
  },
  {
   "n": "003",
@@ -51,7 +57,10 @@
   "thumb_color": "img/t/003-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#32202b"
+  "tint": "#32202b",
+  "streak": 3,
+  "count": 3,
+  "caption_format": "streak"
  },
  {
   "n": "004",
@@ -69,7 +78,10 @@
   "thumb_color": "img/t/004-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#332d1e"
+  "tint": "#332d1e",
+  "streak": 4,
+  "count": 4,
+  "caption_format": "streak"
  },
  {
   "n": "005",
@@ -87,7 +99,10 @@
   "thumb_color": "img/t/005-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#4b3d30"
+  "tint": "#4b3d30",
+  "streak": 5,
+  "count": 5,
+  "caption_format": "streak"
  },
  {
   "n": "006",
@@ -105,7 +120,10 @@
   "thumb_color": "img/t/006-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#4b4030"
+  "tint": "#4b4030",
+  "streak": 6,
+  "count": 6,
+  "caption_format": "streak"
  },
  {
   "n": "007",
@@ -123,7 +141,10 @@
   "thumb_color": "img/t/007-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#322c20"
+  "tint": "#322c20",
+  "streak": 7,
+  "count": 7,
+  "caption_format": "streak"
  },
  {
   "n": "008",
@@ -141,7 +162,10 @@
   "thumb_color": "img/t/008-color.jpg",
   "w": 1365,
   "h": 2048,
-  "tint": "#202832"
+  "tint": "#202832",
+  "streak": 8,
+  "count": 8,
+  "caption_format": "streak"
  },
  {
   "n": "009",
@@ -159,6 +183,9 @@
   "thumb_color": "img/t/009-color.jpg",
   "w": 2048,
   "h": 1365,
-  "tint": "#3b161f"
+  "tint": "#3b161f",
+  "streak": 9,
+  "count": 9,
+  "caption_format": "streak"
  }
 ]

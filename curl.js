@@ -2,7 +2,8 @@
    the b&w print is a sheet of photo paper drawn in webgl. grab it (corner, or anywhere on the photo) and it rolls back
    around a cylinder that follows the pointer: glossy front with a light highlight along the fold, matte white paper back,
    a soft shadow on the color print underneath. release before halfway and it springs back; past halfway it lifts off.
-   tap (or drag) to put it back. the page background blends from black to the day's tint with the peel.
+   tap (or drag) to put it back. the page background blends from black to pure white with the peel (text flips to black in step);
+   ?bg=tint keeps the old per-day tint background for comparison.
    no webgl -> simple wipe reveal with the same gestures. */
 (function () {
   const PI = Math.PI;
@@ -71,6 +72,8 @@ precision mediump float;
 void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
   float a = u_k * 0.55 * exp(-(d - u_R) / (u_R * 1.4 + 6.0)); gl_FragColor = vec4(0.0, 0.0, 0.0, a); }`;
 
+  const TINT_MODE = new URLSearchParams(location.search).get('bg') === 'tint';
+
   function hexRGB(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
 
   function init(o) {
@@ -129,11 +132,32 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       return {g, cx, cy, nx, ny, x, F: [cx - x * nx, cy - x * ny], progress, wipe: Math.max(0, Math.min(1, (-ox + restO()[0]) / (g.w + restO()[0])))};
     }
 
+    let dead = false, lastE = -1;
     function paintBg(p) {
       const e = p * p * (3 - 2 * p);
-      const c = tint.map(v => Math.round(v * e));
+      if (Math.abs(e - lastE) < 0.0005) return; lastE = e;
+      const c = TINT_MODE ? tint.map(v => Math.round(v * e)) : [0, 1, 2].map(() => Math.round(255 * e));
       const s = `rgb(${c[0]},${c[1]},${c[2]})`;
       document.body.style.background = s; document.documentElement.style.background = s;
+      // text: white on black -> black on white (white default). in tint mode the background stays dark, so text stays light.
+      const k = 9, sg = x => 1 / (1 + Math.exp(-k * (x - 0.5)));
+      const t = (sg(e) - sg(0)) / (sg(1) - sg(0));          // s-curve, 0 at rest, 1 when peeled
+      const lum = TINT_MODE ? 0.914 : 0.914 - t * 0.86;
+      const v = Math.round(255 * lum);
+      document.documentElement.style.setProperty('--fg', `${v} ${v} ${v}`);
+      // keep arrows / hints readable through the crossover where bg is mid gray
+      const arrow = TINT_MODE ? .26 : .26 + .4 * Math.max(0, 1 - Math.abs(e - .5) / .3);
+      document.documentElement.style.setProperty('--arrow-a', arrow.toFixed(3));
+      // white mode: text crosses the background around the middle of the peel, so give it a soft halo there
+      // (dark halo while the text is still light, light halo once it has turned dark). fades in and out around the crossover.
+      let halo = 0, hc = '0 0 0';
+      if (!TINT_MODE) {
+        const mid = Math.max(0, 1 - Math.abs(e - .5) / .3);
+        halo = 0.8 * mid;
+        hc = e < .5 ? '0 0 0' : '255 255 255';
+      }
+      document.documentElement.style.setProperty('--halo', `rgb(${hc} / ${halo.toFixed(3)})`);
+      o.onBlend && o.onBlend(e);
     }
 
     function draw() {
@@ -168,6 +192,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
 
     let tPrev = 0;
     function frame(t) {
+      if (dead) { running = false; return; }
       const dt = Math.min(0.033, tPrev ? (t - tPrev) / 1000 : 0.016); tPrev = t;
       const c = 2 * Math.sqrt(stiff) * (dragging ? 1 : 0.92);
       for (let i = 0; i < 2; i++) {
@@ -180,18 +205,19 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       if (settled) { ox = tx; oy = ty; vx = vy = 0; draw(); running = false; tPrev = 0; return; }
       requestAnimationFrame(frame);
     }
-    function kick() { if (!running) { running = true; requestAnimationFrame(frame); } }
+    function kick() { if (dead) return; if (!running) { running = true; requestAnimationFrame(frame); } }
 
     // ---- gestures
     let sx = 0, sy = 0, st = 0, o0 = [0, 0], pid = null, moved = false, lastMoves = [];
-    photo.addEventListener('pointerdown', e => {
+    const onDown = e => {
       if (pid !== null) return;
       pid = e.pointerId; try { photo.setPointerCapture(pid); } catch (_) {}
       sx = e.clientX; sy = e.clientY; st = performance.now(); moved = false; lastMoves = [[sx, sy, st]];
       o0 = [ox, oy]; dragging = true; photo.classList.add('dragging');
       e.preventDefault();
-    });
-    photo.addEventListener('pointermove', e => {
+    };
+    photo.addEventListener('pointerdown', onDown);
+    const onMove = e => {
       if (e.pointerId !== pid) return;
       const dx = e.clientX - sx, dy = e.clientY - sy;
       if (Math.hypot(dx, dy) > 6) moved = true;
@@ -200,7 +226,8 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const k = state === 'peeled' ? 2.6 : 1;              // bringing it back from off-screen needs less travel
       const base = state === 'peeled' ? peelO() : o0;
       setT([Math.min(-0.5, base[0] + dx * k), Math.min(-0.5, base[1] + dy * k)], 900);
-    });
+    };
+    photo.addEventListener('pointermove', onMove);
     const up = e => {
       if (e.pointerId !== pid) return;
       pid = null; dragging = false; photo.classList.remove('dragging');
@@ -216,16 +243,30 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       else { state = 'rest'; setT(restO(), 140); }
     };
     photo.addEventListener('pointerup', up); photo.addEventListener('pointercancel', up);
-    addEventListener('resize', () => { setT(state === 'peeled' ? peelO() : restO(), 400); });
+    const onResize = () => { if (!dead) setT(state === 'peeled' ? peelO() : restO(), 400); };
+    addEventListener('resize', onResize);
 
     if (mode === 'gl' && gl) {
       draw(); photo.classList.add('gl');
     }
     // arrive flat, then lift the corner a touch so it reads as grabbable, with one small breath
-    ox = -0.6; oy = -0.6; setT(restO(), 90);
-    setTimeout(() => { if (!dragging && state === 'rest') { const r = restO(); setT([r[0] * 1.9, r[1] * 1.9], 110); setTimeout(() => { if (!dragging && state === 'rest') setT(restO(), 110); }, 520); } }, 1500);
+    if (o.intro === false) { const r = restO(); ox = tx = r[0]; oy = ty = r[1]; draw(); }
+    else { ox = -0.6; oy = -0.6; setT(restO(), 90); }
+    if (o.intro !== false) setTimeout(() => { if (!dead && !dragging && state === "rest") { const r = restO(); setT([r[0] * 1.9, r[1] * 1.9], 110); setTimeout(() => { if (!dead && !dragging && state === "rest") setT(restO(), 110); }, 520); } }, 1500);
 
     window.__curl = { mode: () => (mode === 'gl' && gl ? 'gl' : 'wipe'), state: () => state, progress: () => { const f = fold(); return mode === 'gl' && gl ? f.progress : f.wipe; } };
+    return {
+      destroy() {
+        dead = true; removeEventListener('resize', onResize);
+        photo.removeEventListener('pointerdown', onDown); photo.removeEventListener('pointermove', onMove);
+        photo.removeEventListener('pointerup', up); photo.removeEventListener('pointercancel', up);
+        photo.classList.remove('gl');
+        if (gl) { gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
+        bwImg.style.clipPath = bwImg.style.webkitClipPath = '';
+      },
+      redraw() { if (!dead) draw(); },
+      mode: () => (mode === 'gl' && gl ? 'gl' : 'wipe'),
+    };
   }
   window.Curl = {init};
 })();

@@ -3,45 +3,221 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
 <meta name="theme-color" content="#000000">
 <title>straight outta fuji</title>
+<meta name="description" content="straight outta fuji // one daily snap a day from a fujifilm x100vi, black and white on top with the color version underneath.">
+<link rel="canonical" href="https://straightouttafuji.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="straight outta fuji">
+<meta property="og:title" content="straight outta fuji">
+<meta property="og:description" content="straight outta fuji // one daily snap a day from a fujifilm x100vi, black and white on top with the color version underneath.">
+<meta property="og:url" content="https://straightouttafuji.com/">
+<meta property="og:image" content="https://straightouttafuji.com/img/009-bw.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="day">
-<header class="bar"><a href="./">straight outta fuji</a><a href="archive.html">archive</a></header>
-<main class="stage" id="stage">
-  <div class="photo" id="photo"><img class="color" id="color" alt=""><img class="bw" id="bw" alt=""></div>
-  <div class="cap" id="cap"><span class="b"></span><span class="c"></span></div>
-</main>
 <canvas id="gl"></canvas>
+<header class="bar"><a class="side ig" href="https://www.instagram.com/jayroddi/" target="_blank" rel="noopener">@jayroddi</a><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
+<main class="stage" id="stage"></main>
 <script src="curl.js"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json', {cache: 'no-cache'})).json();
-  const want = new URLSearchParams(location.search).get('d');
-  const day = days.find(d => d.n === want) || days[days.length - 1];
-  const photo = document.getElementById('photo'), bw = document.getElementById('bw'), color = document.getElementById('color');
-  const cap = document.getElementById('cap');
-  const line = sim => `${day.n}/365 // ${day.camera} // ${sim} film sim`;
-  cap.querySelector('.b').textContent = line(day.bw_sim);
-  cap.querySelector('.c').textContent = day.color_sim ? line(day.color_sim) : line(day.bw_sim);
-  document.title = `${day.n}/365 // straight outta fuji`;
-  // size the photo to fit the stage at the image's aspect
-  const fit = () => {
-    const st = document.getElementById('stage'), cs = getComputedStyle(st);
-    const aw = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const ah = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 36;
-    const r = day.w / day.h; let w = Math.min(aw, 1500), h = w / r;
-    if (h > ah) { h = ah; w = h * r; }
-    photo.style.width = Math.round(w) + 'px'; photo.style.height = Math.round(h) + 'px';
+  const days = await (await fetch('days.json', {cache: 'no-cache'})).json();   // oldest -> newest
+  const qs = new URLSearchParams(location.search);
+  const TINT = qs.get('bg') === 'tint';
+  const pad5 = n => String(n).padStart(5, '0');
+  const streakText = d => d.caption_format === 'count_streak'
+    ? `daily snap: ${pad5(d.count)} // streak ${pad5(d.streak)}`
+    : `daily snap streak: ${pad5(d.streak)}`;
+  const caption = (d, sim) => `${d.camera} // ${sim} // ${streakText(d)}`;
+  const findDay = key => {
+    if (!key) return days.length - 1;
+    let i = days.findIndex(d => d.date === key);
+    if (i < 0) i = days.findIndex(d => d.n === key);          // old links like ?d=003
+    return i < 0 ? days.length - 1 : i;
   };
-  fit(); addEventListener('resize', fit);
-  color.src = day.color; bw.src = day.bw;
-  await Promise.all([bw, color].map(i => i.decode().catch(() => {})));
-  Curl.init({photo, bwImg: bw, tint: day.tint, onPeel: p => document.body.classList.toggle('peeled', p)});
+  const keyFromUrl = () => {
+    const h = location.hash.replace(/^#/, '');
+    return new URLSearchParams(location.search).get('d') || h || null;
+  };
+  const urlFor = i => { const u = new URL(location.href); u.searchParams.set('d', days[i].date); u.hash = ''; return u.pathname + u.search; };
+
+  const stage = document.getElementById('stage');
+  const ARROW = dir => `<svg viewBox="0 0 24 14" aria-hidden="true"><path d="${dir === 'up' ? 'M2 12 L12 2 L22 12' : 'M2 2 L12 12 L22 2'}"/></svg>`;
+  function makeSlide(i) {
+    const d = days[i];
+    const el = document.createElement('section');
+    el.className = 'slide'; el.dataset.i = i;
+    el.innerHTML = `
+      <div class="zone top"><button class="hint up" type="button" aria-label="newer day">${ARROW('up')}</button></div>
+      <div class="mid">
+        <div class="photo"><img class="color" alt="" draggable="false"><img class="bw" alt="" draggable="false"></div>
+        <div class="cap"><span class="b"></span><span class="c"></span></div>
+      </div>
+      <div class="zone bottom"><button class="hint down" type="button" aria-label="older day">${ARROW('down')}</button></div>`;
+    el.querySelector('.color').src = d.color; el.querySelector('.bw').src = d.bw;
+    el.querySelector('.b').textContent = caption(d, d.bw_sim);
+    el.querySelector('.c').textContent = caption(d, d.color_sim || d.bw_sim);
+    // hints: up = newer day exists (above), down = older day exists (below)
+    el.querySelector('.hint.up').hidden = i >= days.length - 1;
+    el.querySelector('.hint.down').hidden = i <= 0;
+    el.querySelector('.hint.up').addEventListener('click', e => { e.stopPropagation(); if (!suppressClick) go(+1); });
+    el.querySelector('.hint.down').addEventListener('click', e => { e.stopPropagation(); if (!suppressClick) go(-1); });
+    stage.appendChild(el);
+    return el;
+  }
+  const slides = days.map((_, i) => makeSlide(i));
+
+  // size every photo to fit its slide at the image's aspect (leaving room for the hint zones + caption)
+  function fitAll() {
+    slides.forEach((s, i) => {
+      const d = days[i], top = s.querySelector('.zone.top'), bot = s.querySelector('.zone.bottom'), mid = s.querySelector('.mid');
+      const photo = s.querySelector('.photo');
+      // zones flex to fill what is left over, so size from the viewport, not from the zones
+      const cs = getComputedStyle(mid);
+      const aw = mid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const ah = innerHeight - 2 * 100 - s.querySelector('.cap').offsetHeight - 16;
+      const r = d.w / d.h; let w = Math.min(aw, 1500), h = w / r;
+      if (h > ah) { h = ah; w = h * r; }
+      photo.style.width = Math.round(w) + 'px'; photo.style.height = Math.round(h) + 'px';
+    });
+  }
+  let cur = findDay(keyFromUrl()), curl = null, anim = null;
+
+  function place(extra = 0) {
+    const H = innerHeight;
+    slides.forEach((s, i) => {
+      // newer days sit above the current one, older days below
+      const off = (cur - i) * H + extra;
+      s.style.transform = `translate3d(0, ${off}px, 0)`;
+      s.style.visibility = Math.abs(off) > H + 1 ? 'hidden' : 'visible';
+    });
+    if (curl) curl.redraw();
+  }
+  function setUrl(i, push) {
+    const u = urlFor(i);
+    if (push) history.pushState({i}, '', u); else history.replaceState({i}, '', u);
+    document.title = `${pad5(days[i].streak)} // straight outta fuji`;
+  }
+  async function startCurl(intro) {
+    const s = slides[cur], photo = s.querySelector('.photo');
+    const bw = s.querySelector('.bw'), color = s.querySelector('.color');
+    await Promise.all([bw, color].map(im => im.decode().catch(() => {})));
+    if (curl) curl.destroy();
+    curl = Curl.init({photo, bwImg: bw, tint: days[cur].tint, intro,
+      onPeel: p => s.classList.toggle('peeled', p)});
+  }
+  // animate the deck to a neighbouring day. dir +1 = newer (deck slides down), -1 = older (deck slides up)
+  function go(dir, {push = true, fromDrag = 0} = {}) {
+    const target = cur + dir;
+    if (target < 0 || target >= days.length) { settle(0); return; }
+    if (curl) { curl.destroy(); curl = null; }   // new day opens b&w on black
+    resetBlend();
+    // reset blend instantly: the page is black again for the new day
+    const H = innerHeight;
+    const start = fromDrag, end = dir * H;
+    animate(start, end, () => {
+      slides[cur].classList.remove('peeled');
+      cur = target; place(0); setUrl(cur, push); startCurl(false);
+    });
+  }
+  function resetBlend() {
+    document.body.style.background = '#000'; document.documentElement.style.background = '#000';
+    document.documentElement.style.removeProperty('--fg'); document.documentElement.style.removeProperty('--arrow-a');
+    document.documentElement.style.removeProperty('--halo');
+    slides.forEach(s => s.classList.remove('peeled'));
+  }
+  function settle(from) { animate(from, 0, () => { place(0); if (!curl) startCurl(false); }); }
+  function animate(from, to, done) {
+    if (anim) cancelAnimationFrame(anim);
+    const t0 = performance.now(), dur = Math.min(620, 260 + Math.abs(to - from) * 0.5);
+    const ease = t => 1 - Math.pow(1 - t, 3);
+    const step = now => {
+      const t = Math.min(1, (now - t0) / dur);
+      place(from + (to - from) * ease(t));
+      if (t < 1) anim = requestAnimationFrame(step); else { anim = null; done(); }
+    };
+    anim = requestAnimationFrame(step);
+  }
+
+  // ---- navigation gestures: only from the zones above / below the photo
+  let g = null, suppressClick = false;
+  document.addEventListener('pointerdown', e => {
+    // zones are decided by position: anything above the current photo (top bar included) or below it
+    const ph = slides[cur].querySelector('.photo').getBoundingClientRect();
+    const zoneName = e.clientY < ph.top ? 'top' : e.clientY > ph.bottom ? 'bottom' : null;
+    if (!zoneName) return;
+    const zone = {classList: {contains: k => k === zoneName}};
+    // a drag that starts on a hint arrow still navigates (the arrow's own click is swallowed after a drag)
+    if (anim) { cancelAnimationFrame(anim); anim = null; }
+    g = {id: e.pointerId, y0: e.clientY, x0: e.clientX, t0: performance.now(), zone: zone.classList.contains('top') ? 'top' : 'bottom', dy: 0, moves: [], locked: false,
+         hint: e.target.closest('.hint')};
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  document.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dy = e.clientY - g.y0, dx = e.clientX - g.x0;
+    if (!g.locked) { if (Math.abs(dy) < 6 || Math.abs(dy) < Math.abs(dx)) return; g.locked = true; }
+    g.moves.push([e.clientY, performance.now()]); if (g.moves.length > 5) g.moves.shift();
+    // top zone: dragging down reveals the newer day; bottom zone: dragging up reveals the older day
+    let off = g.zone === 'top' ? Math.max(0, dy) : Math.min(0, dy);
+    const beyond = (g.zone === 'top' && cur >= days.length - 1) || (g.zone === 'bottom' && cur <= 0);
+    if (beyond) off *= 0.25;
+    g.dy = off; place(off);
+  });
+  const endG = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const gg = g; g = null;
+    if (!gg.locked) {
+      // a tap on an arrow navigates (pointer capture keeps the click on the stage, so handle it here)
+      if (gg.hint && !gg.hint.hidden && e.type === 'pointerup') go(gg.zone === 'top' ? +1 : -1);
+      return;
+    }
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 350);
+    let v = 0; if (gg.moves.length >= 2) { const a = gg.moves[0], b = gg.moves[gg.moves.length - 1]; v = (b[0] - a[0]) / Math.max(1, b[1] - a[1]); }
+    const H = innerHeight, far = Math.abs(gg.dy) > H * 0.18;
+    if (gg.zone === 'top' && gg.dy > 0 && (far || v > 0.45)) { go(+1, {fromDrag: gg.dy}); }
+    else if (gg.zone === 'bottom' && gg.dy < 0 && (far || v < -0.45)) { go(-1, {fromDrag: gg.dy}); }
+    else settle(gg.dy);
+  };
+  document.addEventListener('pointerup', endG); document.addEventListener('pointercancel', endG);
+
+  // desktop: arrow keys + mouse wheel (debounced)
+  addEventListener('keydown', e => {
+    if (e.key === 'ArrowUp') { e.preventDefault(); go(+1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); go(-1); }
+  });
+  let wheelAcc = 0, wheelLock = 0;
+  addEventListener('wheel', e => {
+    e.preventDefault();
+    const now = performance.now();
+    if (now < wheelLock) return;
+    wheelAcc += e.deltaY;
+    if (Math.abs(wheelAcc) > 40) { const dir = wheelAcc < 0 ? +1 : -1; wheelAcc = 0; wheelLock = now + 850; go(dir); }
+  }, {passive: false});
+
+  // a swipe that starts on a top-bar link must not also follow the link
+  document.querySelector('.bar').addEventListener('click', e => { if (suppressClick) { e.preventDefault(); e.stopPropagation(); } }, true);
+  addEventListener('popstate', () => {
+    const i = findDay(keyFromUrl());
+    if (i === cur) return;
+    if (anim) { cancelAnimationFrame(anim); anim = null; }
+    if (Math.abs(i - cur) === 1) { go(i > cur ? +1 : -1, {push: false}); return; }
+    if (curl) { curl.destroy(); curl = null; }
+    resetBlend(); cur = i; place(0); setUrl(cur, false); startCurl(false);
+  });
+  addEventListener('resize', () => { fitAll(); place(0); });
+
+  fitAll();
+  place(0);
+  setUrl(cur, false);
+  startCurl(true);
+  window.__nav = {cur: () => cur, date: () => days[cur].date};
 })();
 </script>
 </body>
