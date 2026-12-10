@@ -179,13 +179,30 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       return {g, cx, cy, nx, ny, x, F: [cx - x * nx, cy - x * ny], progress, wipe: Math.max(0, Math.min(1, (-ox + restO()[0]) / (g.w + restO()[0])))};
     }
 
+    const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
+    // progress of the resting pose (a small resting curl), so the blend can start from pure black at rest
+    function restProgress() {
+      const g = geo(), r = restO();
+      const px = Math.min(r[0], -0.5), py = Math.min(r[1], -0.5);
+      const D = Math.hypot(px, py), nx = -px / D, ny = -py / D;
+      const x = D >= PI * g.R ? (D + PI * g.R) / 2 : D;
+      return Math.max(0, Math.min(1, (x - g.R * 0.5) / (g.w * nx + g.h * ny)));
+    }
     let dead = false, lastE = -1;
     function paintBg(p) {
-      const e = p * p * (3 - 2 * p);
+      // blend starts at the resting pose: at rest (and during the little intro wiggle) the background is pure black (#000)
+      const p0 = restProgress();
+      const pb = p <= p0 ? 0 : (p - p0) / (1 - p0);
+      const e = pb * pb * (3 - 2 * pb);
       if (Math.abs(e - lastE) < 0.0005) return; lastE = e;
       const c = TINT_MODE ? tint.map(v => Math.round(v * e)) : [0, 1, 2].map(() => Math.round(255 * e));
       const s = `rgb(${c[0]},${c[1]},${c[2]})`;
       document.body.style.background = s; document.documentElement.style.background = s;
+      // iOS 26 Safari tints its status-bar / toolbar areas from the page: keep the theme-color meta and the fixed
+      // full-screen canvas (transparent, but Safari can sample it at the edges) on the same blended color.
+      const hex = '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+      if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
+      canvas.style.backgroundColor = s;
       // text: white on black -> black on white (white default). in tint mode the background stays dark, so text stays light.
       const k = 9, sg = x => 1 / (1 + Math.exp(-k * (x - 0.5)));
       const t = (sg(e) - sg(0)) / (sg(1) - sg(0));          // s-curve, 0 at rest, 1 when peeled

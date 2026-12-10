@@ -17,7 +17,7 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261210185109">
+<link rel="stylesheet" href="style.css?v=20261210192646">
 </head>
 <body class="archive">
 <header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
@@ -48,7 +48,7 @@
 </script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261210185109', {cache: 'no-cache'})).json();
+  const days = await (await fetch('days.json?v=20261210192646', {cache: 'no-cache'})).json();
   const g = document.getElementById('grid');
   for (const d of [...days].reverse()) {   // most recent top left, back in time left to right, top to bottom
     const a = document.createElement('a');

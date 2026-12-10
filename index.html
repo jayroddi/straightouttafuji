@@ -17,17 +17,17 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261210185109">
+<link rel="stylesheet" href="style.css?v=20261210192646">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
 <header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
 <main class="stage" id="stage"></main>
 <div class="hints" id="hints"><button class="hint up" type="button" aria-label="newer day"></button><button class="hint down" type="button" aria-label="older day"></button></div>
-<script src="curl.js?v=20261210185109"></script>
+<script src="curl.js?v=20261210192646"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261210185109', {cache: 'no-cache'})).json();   // oldest -> newest
+  const days = await (await fetch('days.json?v=20261210192646', {cache: 'no-cache'})).json();   // oldest -> newest
   const qs = new URLSearchParams(location.search);
   const TINT = qs.get('bg') === 'tint';
   const pad5 = n => String(n).padStart(5, '0');
@@ -245,7 +245,7 @@
     { const st = stageOf(target, color); hintUp.classList.toggle('off', st <= 0); hintDown.classList.toggle('off', st >= MAX_STAGE); }
     if (curl) { curl.destroy(); curl = null; }
     showColorDom(cur, peeled);   // keep the outgoing day looking as it was
-    if (color) { setWhiteBlend(); slides[target].classList.add('peeled'); showColorDom(target, true); }
+    if (color) { setWhiteBlend(target); slides[target].classList.add('peeled'); showColorDom(target, true); }
     else resetBlend();
     peeled = color;
     const H = innerHeight;
@@ -255,14 +255,26 @@
       Promise.resolve(startCurl(false, color)).then(() => { busy = false; updateHints(cur, peeled, true); });
     });
   }
+  // browser chrome (iOS 26 status bar / toolbar tint): theme-color meta + the fixed full-screen canvas follow the blend
+  const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
+  const glCanvas = document.getElementById('gl');
+  const hexRGB = h => { h = (h || '#000000').replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+  function setChrome(rgb) {
+    const s = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    document.body.style.background = s; document.documentElement.style.background = s;
+    glCanvas.style.backgroundColor = s;
+    const hex = '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+    if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
+  }
   function resetBlend() {
-    document.body.style.background = '#000'; document.documentElement.style.background = '#000';
+    setChrome([0, 0, 0]);
     document.documentElement.style.removeProperty('--fg'); document.documentElement.style.removeProperty('--arrow-a'); document.documentElement.style.removeProperty('--arrow-c');
     document.documentElement.style.removeProperty('--halo');
     slides.forEach(s => s.classList.remove('peeled'));
   }
-  function setWhiteBlend() {
-    document.body.style.background = '#fff'; document.documentElement.style.background = '#fff';
+  // peeled stage: white, or the day's tint in ?bg=tint mode
+  function setWhiteBlend(i = cur) {
+    setChrome(TINT ? hexRGB(days[i].tint) : [255, 255, 255]);
     document.documentElement.style.setProperty('--fg', '14 14 14');
     document.documentElement.style.setProperty('--arrow-c', '0 0 0');
     document.documentElement.style.setProperty('--arrow-a', '.7');
@@ -347,7 +359,7 @@
     if (i === cur) { if (curl) curl.peelTo(c); return; }
     if (Math.abs(i - cur) === 1) { slideToDay(i, c, {push: false}); return; }
     if (curl) { curl.destroy(); curl = null; }
-    if (c) setWhiteBlend(); else resetBlend();
+    if (c) setWhiteBlend(i); else resetBlend();
     peeled = c; cur = i; place(0); setUrl(cur, false); startCurl(false, c); alignBar();
   });
   addEventListener('resize', () => { fitAll(); place(0); });
