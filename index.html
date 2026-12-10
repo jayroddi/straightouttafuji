@@ -242,12 +242,12 @@
   }
 
   // ---- vertical swipes above / below the photo step the sequence (swipes on the photo are classified in curl.js)
-  // vertical-ish = |dy| > |dx| (within 45° of vertical); counts when |dy| >= 24px, or a fast flick (|dy| >= 10px, >= 0.3px/ms)
+  // vertical-ish = |dy| > |dx| (within 45° of vertical); counts when |dy| >= 24px, or a fast flick (|dy| >= 10px, >= 0.08px/ms)
   function swipeDirFrom(x0, y0, ex, ey, moves) {
     const dx = ex - x0, dy = ey - y0;
     if (!(Math.abs(dy) > Math.abs(dx))) return 0;
     const v = moves.length ? dy / Math.max(1, performance.now() - moves[0][2]) : 0;   // whole gesture, including the release
-    if (Math.abs(dy) >= 24 || (Math.abs(dy) >= 12 && Math.abs(v) >= 0.15)) return dy < 0 ? +1 : -1;
+    if (Math.abs(dy) >= 24 || (Math.abs(dy) >= 12 && Math.abs(v) >= 0.08)) return dy < 0 ? +1 : -1;
     return 0;
   }
   let g = null, suppressClick = false;

@@ -279,7 +279,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     }
 
     // ---- swipe test shared by the photo: vertical-ish (|dy| > |dx|, i.e. within 45° of vertical) and either
-    // |dy| >= 24px, or a fast flick (|dy| >= 10px at >= 0.3px/ms). returns +1 (finger up), -1 (finger down) or 0.
+    // |dy| >= 24px, or a fast flick (|dy| >= 10px at >= 0.08px/ms). returns +1 (finger up), -1 (finger down) or 0.
     function swipeDir(e) {
       let ex = e.clientX, ey = e.clientY;
       if (e.type === 'pointercancel' && lastMoves.length) { ex = lastMoves[lastMoves.length - 1][0]; ey = lastMoves[lastMoves.length - 1][1]; }
@@ -288,7 +288,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const a = lastMoves[0], b = lastMoves[lastMoves.length - 1];
           let vy = lastMoves.length >= 2 ? (b[1] - a[1]) / Math.max(1, b[2] - a[2]) : 0;
       vy = (ey - sy) / Math.max(1, performance.now() - st);   // whole gesture, including the release
-      if (Math.abs(dy) >= 24 || (Math.abs(dy) >= 12 && Math.abs(vy) >= 0.15)) return dy < 0 ? +1 : -1;
+      if (Math.abs(dy) >= 24 || (Math.abs(dy) >= 12 && Math.abs(vy) >= 0.08)) return dy < 0 ? +1 : -1;
       return 0;
     }
     // ---- gestures
