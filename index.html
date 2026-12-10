@@ -30,9 +30,11 @@
   const qs = new URLSearchParams(location.search);
   const TINT = qs.get('bg') === 'tint';
   const pad5 = n => String(n).padStart(5, '0');
+  // caption line 2: "<date> // streak: 00001"; after a streak break (gap format): "<date> // snap: 00005 // streak: 00002"
+  const dotDate = iso => iso.replace(/-/g, '.');
   const streakText = d => d.caption_format === 'count_streak'
-    ? `daily snap: ${pad5(d.count)} // streak ${pad5(d.streak)}`
-    : `daily snap streak: ${pad5(d.streak)}`;
+    ? `${dotDate(d.date)} // snap: ${pad5(d.count)} // streak: ${pad5(d.streak)}`
+    : `${dotDate(d.date)} // streak: ${pad5(d.streak)}`;
   const simLine = (d, sim) => `${d.camera} // ${sim}`;
   const findDay = key => {
     if (!key) return days.length - 1;
@@ -73,6 +75,15 @@
   }
   const slides = days.map((_, i) => makeSlide(i));
 
+  // top bar side links: align with the photo's left / right edge (css keeps the 22px minimum, so phones are unchanged)
+  const bar = document.querySelector('.bar');
+  function alignBar(i) {
+    const r = slides[i].querySelector('.photo').getBoundingClientRect();
+    if (!r.width) return;
+    bar.style.setProperty('--bar-l', r.left.toFixed(1) + 'px');
+    bar.style.setProperty('--bar-r', (document.documentElement.clientWidth - r.right).toFixed(1) + 'px');
+    if (!bar.classList.contains('bar-ready')) requestAnimationFrame(() => { bar.classList.add('bar-ready'); requestAnimationFrame(() => bar.classList.add('bar-anim')); });
+  }
   // size every photo to fit its slide at the image's aspect (leaving room for the hint zones + caption)
   function fitAll() {
     slides.forEach((s, i) => {
@@ -86,6 +97,7 @@
       if (h > ah) { h = ah; w = h * r; }
       photo.style.width = Math.round(w) + 'px'; photo.style.height = Math.round(h) + 'px';
     });
+    alignBar(cur);
   }
   let cur = findDay(keyFromUrl()), curl = null, anim = null;
 
@@ -203,6 +215,7 @@
   function slideToDay(target, color, {push = true} = {}) {
     const dir = target > cur ? +1 : -1;                  // +1 = newer (deck slides down), -1 = older (deck slides up)
     busy = true;
+    alignBar(target);
     if (curl) { curl.destroy(); curl = null; }
     showColorDom(cur, peeled);   // keep the outgoing day looking as it was
     if (color) { setWhiteBlend(); slides[target].classList.add('peeled'); showColorDom(target, true); }
@@ -308,7 +321,7 @@
     if (Math.abs(i - cur) === 1) { slideToDay(i, c, {push: false}); return; }
     if (curl) { curl.destroy(); curl = null; }
     if (c) setWhiteBlend(); else resetBlend();
-    peeled = c; cur = i; place(0); setUrl(cur, false); startCurl(false, c);
+    peeled = c; cur = i; place(0); setUrl(cur, false); startCurl(false, c); alignBar(cur);
   });
   addEventListener('resize', () => { fitAll(); place(0); });
 

@@ -68,3 +68,13 @@ body.archive{--fg:233 230 223}
 .zone{min-height:72px}
 .bar{-webkit-user-select:none;user-select:none}
 .bar a{-webkit-touch-callout:none}
+
+/* desktop: line the bar's side links up with the photo edges (never tighter than the 22px edge padding) */
+@media (min-width:768px){
+  body.day .bar{padding-left:max(calc(env(safe-area-inset-left,0px) + 22px), var(--bar-l, 0px));
+    padding-right:max(calc(env(safe-area-inset-right,0px) + 22px), var(--bar-r, 0px))}
+  body.day .bar.bar-anim{transition:padding-left .3s ease, padding-right .3s ease}
+  /* before days.json arrives the photo width is unknown: keep the side links invisible until they are aligned (no jump) */
+  body.day .bar:not(.bar-ready) .side{opacity:0;transition:none}
+  body.day .bar.bar-ready .side{transition:opacity .2s}
+}
