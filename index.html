@@ -17,17 +17,17 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261210192646">
+<link rel="stylesheet" href="style.css?v=20261210193030">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
 <header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
 <main class="stage" id="stage"></main>
 <div class="hints" id="hints"><button class="hint up" type="button" aria-label="newer day"></button><button class="hint down" type="button" aria-label="older day"></button></div>
-<script src="curl.js?v=20261210192646"></script>
+<script src="curl.js?v=20261210193030"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261210192646', {cache: 'no-cache'})).json();   // oldest -> newest
+  const days = await (await fetch('days.json?v=20261210193030', {cache: 'no-cache'})).json();   // oldest -> newest
   const qs = new URLSearchParams(location.search);
   const TINT = qs.get('bg') === 'tint';
   const pad5 = n => String(n).padStart(5, '0');
@@ -255,14 +255,12 @@
       Promise.resolve(startCurl(false, color)).then(() => { busy = false; updateHints(cur, peeled, true); });
     });
   }
-  // browser chrome (iOS 26 status bar / toolbar tint): theme-color meta + the fixed full-screen canvas follow the blend
+  // browser chrome (iOS 26 status bar / toolbar tint): theme-color meta follows the blend (canvas stays transparent)
   const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
-  const glCanvas = document.getElementById('gl');
   const hexRGB = h => { h = (h || '#000000').replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
   function setChrome(rgb) {
     const s = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
     document.body.style.background = s; document.documentElement.style.background = s;
-    glCanvas.style.backgroundColor = s;
     const hex = '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
     if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
   }

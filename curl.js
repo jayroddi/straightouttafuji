@@ -198,11 +198,11 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const c = TINT_MODE ? tint.map(v => Math.round(v * e)) : [0, 1, 2].map(() => Math.round(255 * e));
       const s = `rgb(${c[0]},${c[1]},${c[2]})`;
       document.body.style.background = s; document.documentElement.style.background = s;
-      // iOS 26 Safari tints its status-bar / toolbar areas from the page: keep the theme-color meta and the fixed
-      // full-screen canvas (transparent, but Safari can sample it at the edges) on the same blended color.
+      // iOS 26 Safari tints its status-bar / toolbar areas from the page: keep the theme-color meta on the same blended
+      // color. (the fixed full-screen canvas stays transparent: a css background on it would paint over the photo,
+      // which sits in the page underneath it)
       const hex = '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
       if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
-      canvas.style.backgroundColor = s;
       // text: white on black -> black on white (white default). in tint mode the background stays dark, so text stays light.
       const k = 9, sg = x => 1 / (1 + Math.exp(-k * (x - 0.5)));
       const t = (sg(e) - sg(0)) / (sg(1) - sg(0));          // s-curve, 0 at rest, 1 when peeled
