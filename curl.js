@@ -311,14 +311,19 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
 
     // ---- swipe test shared by the photo: any direction; the dominant axis decides. counts when the dominant travel
     // >= 24px, or a fast flick (>= 12px at >= 0.08px/ms). returns +1 (finger up / left = forward), -1 (down / right = back), 0.
+    // diagonal-only swipe along the peel's diagonal: toward top-left = forward (+1), toward bottom-right = back (-1);
+    // within ±30° of the 45° diagonal; >= 30px along it, or >= 15px on a fast flick
     function swipeDir(e) {
       let ex = e.clientX, ey = e.clientY;
       if (e.type === 'pointercancel' && lastMoves.length) { ex = lastMoves[lastMoves.length - 1][0]; ey = lastMoves[lastMoves.length - 1][1]; }
       const dx = ex - sx, dy = ey - sy;
-      const d = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-      if (d === 0) return 0;
-      const vy = d / Math.max(1, performance.now() - st);   // whole gesture, including the release
-      if (Math.abs(d) >= 24 || (Math.abs(d) >= 12 && Math.abs(vy) >= 0.08)) return d < 0 ? +1 : -1;
+      const along = -(dx + dy) / Math.SQRT2;
+      const perp = (dx - dy) / Math.SQRT2;
+      if (along === 0) return 0;
+      if (Math.atan2(Math.abs(perp), Math.abs(along)) > 30 * Math.PI / 180) return 0;
+      const dist = Math.abs(along);
+      const vy = dist / Math.max(1, performance.now() - st);
+      if (dist >= 30 || (dist >= 15 && vy >= 0.08)) return along > 0 ? +1 : -1;
       return 0;
     }
     // ---- gestures

@@ -17,7 +17,7 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261210210050">
+<link rel="stylesheet" href="style.css?v=20261210214821">
 </head>
 <body class="archive">
 <header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
@@ -40,6 +40,9 @@
     const inset = (W - w) / 2;
     bar.style.setProperty('--bar-l', inset.toFixed(1) + 'px');
     bar.style.setProperty('--bar-r', (W - w - inset).toFixed(1) + 'px');
+    // desktop: the thumbnail grid spans the same landscape-photo width, so its edges line up with the title/archive
+    const grid = document.getElementById('grid');
+    if (W >= 768) grid.style.width = w + 'px'; else grid.style.width = '';
     bar.classList.add('bar-ready');
   }
   align(); addEventListener('resize', align);
@@ -48,7 +51,7 @@
 </script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261210210050', {cache: 'no-cache'})).json();
+  const days = await (await fetch('days.json?v=20261210214821', {cache: 'no-cache'})).json();
   const g = document.getElementById('grid');
   for (const d of [...days].reverse()) {   // most recent top left, back in time left to right, top to bottom
     const a = document.createElement('a');

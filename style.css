@@ -33,7 +33,7 @@ body.day .bar,body.day .bar a{touch-action:none}
 #gl{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:3}
 /* archive */
 body.archive{background:#000}
-.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;width:min(920px,calc(100vw - 44px));margin:0 auto;
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;width:min(920px,calc(100vw - 44px));margin:0 auto;
   padding:calc(env(safe-area-inset-top,0px) + 88px) 0 calc(env(safe-area-inset-bottom,0px) + 60px)}
 .cell{position:relative;aspect-ratio:1;overflow:hidden;background:#0d0d0d;display:block}
 .cell img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .35s}
@@ -41,7 +41,7 @@ body.archive{background:#000}
 .cell .n{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:11px;letter-spacing:.06em;color:#fff;opacity:0;transition:opacity .25s;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 @media (hover:hover){.cell:hover .c,.cell:hover .n{opacity:1}}
 .cell:focus-visible .c,.cell:focus-visible .n{opacity:1}
-@media (max-width:520px){.grid{gap:2px;width:calc(100vw - 24px)} .cell .n{font-size:9px;bottom:3px}}
+@media (max-width:520px){.grid{gap:5px;width:calc(100vw - 24px)} .cell .n{font-size:9px;bottom:3px}}
 @media (max-width:430px){.cap{font-size:9.5px;letter-spacing:.03em}}
 /* v2: streak captions, day navigation, white peel blend */
 :root{--fg:233 230 223;--arrow-c:255 255 255;--arrow-a:.7}
@@ -61,7 +61,13 @@ html,body{color:rgb(var(--fg))}
   display:flex;align-items:center;justify-content:center;transition:opacity .35s ease}
 .hint[hidden]{display:none}
 .hint svg{width:14px;height:8px;display:block;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
-.hint.off,.hint.off:hover{opacity:0;pointer-events:none}
+/* one diagonal arrow icon (↘ single / ↖↘ double), shapes crossfade, never hides */
+.hint.diag{padding:0;width:56px;height:56px}
+.hint.diag .g{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transition:opacity .35s ease}
+.hint.diag svg{width:18px;height:18px;stroke-width:1.1}
+.hint.diag .double{opacity:0}
+.hint.diag.both .double{opacity:1}
+.hint.diag.both .single{opacity:0}
 .cap{opacity:.78}
 body.archive{--fg:233 230 223}
 .bar a,.cap span{text-shadow:0 0 2px var(--halo,transparent),0 0 7px var(--halo,transparent)}

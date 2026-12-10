@@ -17,7 +17,7 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261210210050">
+<link rel="stylesheet" href="style.css?v=20261210214821">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
@@ -25,11 +25,11 @@
 <main class="stage" id="stage"></main>
 <div class="band band-top" aria-hidden="true"></div>
 <div class="band band-bottom" aria-hidden="true"></div>
-<div class="hints" id="hints"><button class="hint up" type="button" aria-label="newer day"></button><button class="hint down" type="button" aria-label="older day"></button></div>
-<script src="curl.js?v=20261210210050"></script>
+<div class="hints" id="hints"><button class="hint diag" type="button" aria-label="next / previous"><span class="g single"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3 L21 21 M13 21 H21 V13"/></svg></span><span class="g double"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3 L21 21 M13 21 H21 V13 M11 3 H3 V11"/></svg></span></button></div>
+<script src="curl.js?v=20261210214821"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261210210050', {cache: 'no-cache'})).json();   // oldest -> newest
+  const days = await (await fetch('days.json?v=20261210214821', {cache: 'no-cache'})).json();   // oldest -> newest
   const qs = new URLSearchParams(location.search);
   const WANT_COLOR = qs.get('c') === '1';
   const TINT = qs.get('bg') === 'tint';
@@ -53,7 +53,6 @@
   const urlFor = i => { const u = new URL(location.href); u.searchParams.set('d', days[i].date); u.hash = ''; return u.pathname + u.search; };
 
   const stage = document.getElementById('stage');
-  const ARROW = dir => `<svg viewBox="0 0 24 14" aria-hidden="true"><path d="${dir === 'up' ? 'M2 12 L12 2 L22 12' : 'M2 2 L12 12 L22 2'}"/></svg>`;
   const INITIAL_CUR = (() => {   // which day the url asks for (needed before slides exist, to prioritise its b&w)
     const q = new URLSearchParams(location.search).get('d') || location.hash.replace(/^#/, '');
     let i = days.findIndex(d => d.date === q);
@@ -150,28 +149,24 @@
   // fixed arrows (outside the sliding deck) so they never move or blink during swipes, peels or day changes.
   // they only hide at a true end: up at the newest b&w, down at the oldest color.
   const hintsEl = document.getElementById('hints');
-  const hintUp = hintsEl.querySelector('.hint.up'), hintDown = hintsEl.querySelector('.hint.down');
-  hintUp.innerHTML = ARROW('up'); hintDown.innerHTML = ARROW('down');
-  let shownEnds = null;   // [showUp, showDown] currently displayed
+  // one diagonal arrow: single ↘ on the first stage (newest b&w) and at the oldest end; double-headed ↖↘ in between.
+  const hintDiag = hintsEl.querySelector('.hint.diag');
   function updateHints(i = cur, color = peeled, force = false) {
-    if (busy && !force) return;                  // hold the current arrows through a day-slide
+    if (busy && !force) return;                  // hold the current shape through a day-slide
     const st = stageOf(i, color);
-    hintUp.classList.toggle('off', st <= 0);
-    hintDown.classList.toggle('off', st >= MAX_STAGE);
+    hintDiag.classList.toggle('both', st > 0 && st < MAX_STAGE);
   }
-  // place the fixed arrows in the gap that is free on EVERY day at this window size: the up arrow is centered between
-  // the bar and the highest photo top (the portrait day), the down arrow between the lowest caption bottom and the
-  // screen bottom. so they never sit on a photo and never move when the day changes. only resize moves them.
+  // place the diagonal arrow centered horizontally, vertically centered between the lowest caption bottom (across
+  // all days, so it never moves on a day change) and the bottom of the screen above the safe area.
   function placeHints() {
-    const barB = bar.getBoundingClientRect().bottom;
-    let minPhotoTop = Infinity, maxCapBottom = -Infinity;
+    let maxCapBottom = -Infinity;
     slides.forEach(s => {
       const sr = s.getBoundingClientRect();
-      minPhotoTop = Math.min(minPhotoTop, s.querySelector('.photo').getBoundingClientRect().top - sr.top);
       maxCapBottom = Math.max(maxCapBottom, s.querySelector('.cap').getBoundingClientRect().bottom - sr.top);
     });
-    hintUp.style.top = ((barB + minPhotoTop) / 2).toFixed(1) + 'px';
-    hintDown.style.top = ((maxCapBottom + innerHeight) / 2).toFixed(1) + 'px';
+    const safeB = (document.getElementById('sab-probe') || {}).offsetHeight || 0;
+    const bottom = innerHeight - safeB;
+    hintDiag.style.top = ((maxCapBottom + bottom) / 2).toFixed(1) + 'px';
   }
   // show a slide's color print directly (no webgl sheet) while a peeled day slides in / out
   function showColorDom(i, on) { slides[i].querySelector('.photo').classList.toggle('show-color', on); }
@@ -302,7 +297,7 @@
     busy = true;
     // arrows: hide only the arrow that is a true end at the destination (fades during the slide); an arrow that
     // was hidden at the end we're leaving comes back right away. otherwise both stay steady the whole slide.
-    { const st = stageOf(target, color); hintUp.classList.toggle('off', st <= 0); hintDown.classList.toggle('off', st >= MAX_STAGE); }
+    { const st = stageOf(target, color); hintDiag.classList.toggle('both', st > 0 && st < MAX_STAGE); }
     if (curl) { curl.destroy(); curl = null; }
     showColorDom(cur, peeled);   // keep the outgoing day looking as it was
     if (color) { setWhiteBlend(target); slides[target].classList.add('peeled'); showColorDom(target, true); requestColor(target); readyWhenColorDecoded(target); }
@@ -362,13 +357,18 @@
   // ---- swipes above / below the photo step the sequence (swipes on the photo are classified in curl.js)
   // any direction counts: the dominant axis decides (horizontal included). counts when the dominant travel >= 24px,
   // or a fast flick (>= 12px at >= 0.08px/ms). left / up = forward (older), right / down = back (newer).
+  // diagonal-only swipes along the peel's diagonal (bottom-right <-> top-left):
+  // toward the top-left = forward (+1), toward the bottom-right = back (-1).
+  // the direction must be within ±30° of that 45° diagonal; travel >= 30px, or >= 15px on a fast flick.
   function swipeDirFrom(x0, y0, ex, ey, moves) {
     const dx = ex - x0, dy = ey - y0;
-    const horiz = Math.abs(dx) > Math.abs(dy);
-    const d = horiz ? dx : dy;
-    if (d === 0) return 0;
-    const v = moves.length ? d / Math.max(1, performance.now() - moves[0][2]) : 0;   // whole gesture, including the release
-    if (Math.abs(d) >= 24 || (Math.abs(d) >= 12 && Math.abs(v) >= 0.08)) return d < 0 ? +1 : -1;
+    const along = -(dx + dy) / Math.SQRT2;          // > 0: toward top-left
+    const perp = (dx - dy) / Math.SQRT2;
+    if (along === 0) return 0;
+    if (Math.atan2(Math.abs(perp), Math.abs(along)) > 30 * Math.PI / 180) return 0;
+    const dist = Math.abs(along);                   // distance travelled along the diagonal
+    const v = moves.length ? dist / Math.max(1, performance.now() - moves[0][2]) : 0;
+    if (dist >= 30 || (dist >= 15 && v >= 0.08)) return along > 0 ? +1 : -1;
     return 0;
   }
   let g = null, suppressClick = false;
@@ -390,7 +390,15 @@
     if (e.type === 'pointercancel' && gg.moves.length) { ex = gg.moves[gg.moves.length - 1][0]; ey = gg.moves[gg.moves.length - 1][1]; }
     if (!gg.moved) {
       // a tap on an arrow steps the sequence: up arrow = back (newer), down arrow = forward (older)
-      if (gg.hint && !gg.hint.classList.contains('off') && e.type === 'pointerup') { suppressClick = true; setTimeout(() => { suppressClick = false; }, 350); step(gg.hint.classList.contains('up') ? -1 : +1); }
+      if (gg.hint && e.type === 'pointerup') {
+        suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
+        if (gg.hint.classList.contains('both')) {
+          // double arrow: ↖ half (top-left of the icon) = forward, ↘ half = back
+          const r = gg.hint.getBoundingClientRect();
+          const tl = (e.clientX - (r.left + r.width / 2)) + (e.clientY - (r.top + r.height / 2)) < 0;
+          step(tl ? +1 : -1);
+        } else step(-1);                                  // single ↘ = back
+      }
       return;
     }
     suppressClick = true;
@@ -465,5 +473,6 @@
   window.__nav = {cur: () => cur, date: () => days[cur].date, stage: () => stageOf(cur, peeled), peeled: () => peeled};
 })();
 </script>
+<div id="sab-probe" aria-hidden="true" style="position:fixed;bottom:0;left:0;width:0;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none"></div>
 </body>
 </html>
