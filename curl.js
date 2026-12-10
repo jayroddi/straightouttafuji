@@ -309,17 +309,16 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       return false;
     }
 
-    // ---- swipe test shared by the photo: vertical-ish (|dy| > |dx|, i.e. within 45° of vertical) and either
-    // |dy| >= 24px, or a fast flick (|dy| >= 10px at >= 0.08px/ms). returns +1 (finger up), -1 (finger down) or 0.
+    // ---- swipe test shared by the photo: any direction; the dominant axis decides. counts when the dominant travel
+    // >= 24px, or a fast flick (>= 12px at >= 0.08px/ms). returns +1 (finger up / left = forward), -1 (down / right = back), 0.
     function swipeDir(e) {
       let ex = e.clientX, ey = e.clientY;
       if (e.type === 'pointercancel' && lastMoves.length) { ex = lastMoves[lastMoves.length - 1][0]; ey = lastMoves[lastMoves.length - 1][1]; }
       const dx = ex - sx, dy = ey - sy;
-      if (!(Math.abs(dy) > Math.abs(dx))) return 0;
-      const a = lastMoves[0], b = lastMoves[lastMoves.length - 1];
-          let vy = lastMoves.length >= 2 ? (b[1] - a[1]) / Math.max(1, b[2] - a[2]) : 0;
-      vy = (ey - sy) / Math.max(1, performance.now() - st);   // whole gesture, including the release
-      if (Math.abs(dy) >= 24 || (Math.abs(dy) >= 12 && Math.abs(vy) >= 0.08)) return dy < 0 ? +1 : -1;
+      const d = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      if (d === 0) return 0;
+      const vy = d / Math.max(1, performance.now() - st);   // whole gesture, including the release
+      if (Math.abs(d) >= 24 || (Math.abs(d) >= 12 && Math.abs(vy) >= 0.08)) return d < 0 ? +1 : -1;
       return 0;
     }
     // ---- gestures
@@ -338,8 +337,8 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const dx = e.clientX - sx, dy = e.clientY - sy;
       if (Math.hypot(dx, dy) > 6) moved = true;
       const now = performance.now(); lastMoves.push([e.clientX, e.clientY, now]); if (lastMoves.length > 6) lastMoves.shift();
-      // outside the corner, a vertical-dominant drag is a sequence swipe, not a manual peel
-      if (!corner && !vertical && moved && Math.abs(dy) > Math.abs(dx)) { vertical = true; dragging = false; photo.classList.remove('dragging'); }
+      // outside the corner, a drag in any direction past the slop is a sequence swipe, not a manual peel
+      if (!corner && !vertical && moved) { vertical = true; dragging = false; photo.classList.remove('dragging'); }
       if (vertical) return;
       if (!moved) return;
       const k = state === 'peeled' ? 2.6 : 1;              // bringing it back from off-screen needs less travel
