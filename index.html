@@ -17,16 +17,17 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261210185109">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
-<header class="bar"><a class="side ig" href="https://www.instagram.com/jayroddi/" target="_blank" rel="noopener">@jayroddi</a><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
+<header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
 <main class="stage" id="stage"></main>
-<script src="curl.js"></script>
+<div class="hints" id="hints"><button class="hint up" type="button" aria-label="newer day"></button><button class="hint down" type="button" aria-label="older day"></button></div>
+<script src="curl.js?v=20261210185109"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json', {cache: 'no-cache'})).json();   // oldest -> newest
+  const days = await (await fetch('days.json?v=20261210185109', {cache: 'no-cache'})).json();   // oldest -> newest
   const qs = new URLSearchParams(location.search);
   const TINT = qs.get('bg') === 'tint';
   const pad5 = n => String(n).padStart(5, '0');
@@ -55,34 +56,39 @@
     const el = document.createElement('section');
     el.className = 'slide'; el.dataset.i = i;
     el.innerHTML = `
-      <div class="zone top"><button class="hint up" type="button" aria-label="newer day">${ARROW('up')}</button></div>
+      <div class="zone top"></div>
       <div class="mid">
         <div class="photo"><img class="color" alt="" draggable="false"><img class="bw" alt="" draggable="false"></div>
         <div class="cap"><span class="b"><span class="l1"></span><span class="l2"></span></span><span class="c"><span class="l1"></span><span class="l2"></span></span></div>
       </div>
-      <div class="zone bottom"><button class="hint down" type="button" aria-label="older day">${ARROW('down')}</button></div>`;
+      <div class="zone bottom"></div>`;
     el.querySelector('.color').src = d.color; el.querySelector('.bw').src = d.bw;
     el.querySelector('.color').dataset.src = d.color; el.querySelector('.bw').dataset.src = d.bw;
     el.querySelector('.b .l1').textContent = simLine(d, d.bw_sim);
     el.querySelector('.b .l2').textContent = streakText(d);
     el.querySelector('.c .l1').textContent = simLine(d, d.color_sim || d.bw_sim);
     el.querySelector('.c .l2').textContent = streakText(d);
-    // hints: up = newer day exists (above), down = older day exists (below)
-    el.querySelector('.hint.up').hidden = i >= days.length - 1;
-    el.querySelector('.hint.down').hidden = i <= 0;
     stage.appendChild(el);
     return el;
   }
   const slides = days.map((_, i) => makeSlide(i));
 
-  // top bar side links: align with the photo's left / right edge (css keeps the 22px minimum, so phones are unchanged)
+  // top bar: title (left) and archive (right) line up with where a LANDSCAPE photo's edges are at this window size,
+  // so they stay put across days (portrait days don't pull them in) and only change on resize. css keeps the 22px minimum.
   const bar = document.querySelector('.bar');
-  function alignBar(i) {
-    const r = slides[i].querySelector('.photo').getBoundingClientRect();
-    if (!r.width) return;
-    bar.style.setProperty('--bar-l', r.left.toFixed(1) + 'px');
-    bar.style.setProperty('--bar-r', (document.documentElement.clientWidth - r.right).toFixed(1) + 'px');
-    if (!bar.classList.contains('bar-ready')) requestAnimationFrame(() => { bar.classList.add('bar-ready'); requestAnimationFrame(() => bar.classList.add('bar-anim')); });
+  const LANDSCAPE_R = 2048 / 1365;
+  function alignBar() {
+    const mid = slides[0].querySelector('.mid');
+    const cs = getComputedStyle(mid);
+    const aw = mid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ah = innerHeight - 2 * 100 - slides[0].querySelector('.cap').offsetHeight - 16;
+    let w = Math.min(aw, 1500), h = w / LANDSCAPE_R;
+    if (h > ah) { h = ah; w = h * LANDSCAPE_R; }
+    w = Math.round(w);
+    const inset = (mid.clientWidth - w) / 2;
+    bar.style.setProperty('--bar-l', inset.toFixed(1) + 'px');
+    bar.style.setProperty('--bar-r', (mid.clientWidth - w - inset).toFixed(1) + 'px');
+    bar.classList.add('bar-ready');
   }
   // size every photo to fit its slide at the image's aspect (leaving room for the hint zones + caption)
   function fitAll() {
@@ -97,7 +103,8 @@
       if (h > ah) { h = ah; w = h * r; }
       photo.style.width = Math.round(w) + 'px'; photo.style.height = Math.round(h) + 'px';
     });
-    alignBar(cur);
+    alignBar();
+    if (typeof placeHints === 'function') placeHints();
   }
   let cur = findDay(keyFromUrl()), curl = null, anim = null;
 
@@ -128,13 +135,31 @@
   let busy = false;                                                     // a day-slide transition is running
   let gen = 0;                                                          // invalidates stale async startCurl calls
 
-  function updateHints() {
-    const st = stageOf(cur, peeled);
-    slides.forEach((s, i) => {
-      // up arrow = back toward newer (like swipe down); down arrow = forward toward older (like swipe up)
-      s.querySelector('.hint.up').hidden = i !== cur || st <= 0;
-      s.querySelector('.hint.down').hidden = i !== cur || st >= MAX_STAGE;
+  // fixed arrows (outside the sliding deck) so they never move or blink during swipes, peels or day changes.
+  // they only hide at a true end: up at the newest b&w, down at the oldest color.
+  const hintsEl = document.getElementById('hints');
+  const hintUp = hintsEl.querySelector('.hint.up'), hintDown = hintsEl.querySelector('.hint.down');
+  hintUp.innerHTML = ARROW('up'); hintDown.innerHTML = ARROW('down');
+  let shownEnds = null;   // [showUp, showDown] currently displayed
+  function updateHints(i = cur, color = peeled, force = false) {
+    if (busy && !force) return;                  // hold the current arrows through a day-slide
+    const st = stageOf(i, color);
+    hintUp.classList.toggle('off', st <= 0);
+    hintDown.classList.toggle('off', st >= MAX_STAGE);
+  }
+  // place the fixed arrows in the gap that is free on EVERY day at this window size: the up arrow is centered between
+  // the bar and the highest photo top (the portrait day), the down arrow between the lowest caption bottom and the
+  // screen bottom. so they never sit on a photo and never move when the day changes. only resize moves them.
+  function placeHints() {
+    const barB = bar.getBoundingClientRect().bottom;
+    let minPhotoTop = Infinity, maxCapBottom = -Infinity;
+    slides.forEach(s => {
+      const sr = s.getBoundingClientRect();
+      minPhotoTop = Math.min(minPhotoTop, s.querySelector('.photo').getBoundingClientRect().top - sr.top);
+      maxCapBottom = Math.max(maxCapBottom, s.querySelector('.cap').getBoundingClientRect().bottom - sr.top);
     });
+    hintUp.style.top = ((barB + minPhotoTop) / 2).toFixed(1) + 'px';
+    hintDown.style.top = ((maxCapBottom + innerHeight) / 2).toFixed(1) + 'px';
   }
   // show a slide's color print directly (no webgl sheet) while a peeled day slides in / out
   function showColorDom(i, on) { slides[i].querySelector('.photo').classList.toggle('show-color', on); }
@@ -215,7 +240,9 @@
   function slideToDay(target, color, {push = true} = {}) {
     const dir = target > cur ? +1 : -1;                  // +1 = newer (deck slides down), -1 = older (deck slides up)
     busy = true;
-    alignBar(target);
+    // arrows: hide only the arrow that is a true end at the destination (fades during the slide); an arrow that
+    // was hidden at the end we're leaving comes back right away. otherwise both stay steady the whole slide.
+    { const st = stageOf(target, color); hintUp.classList.toggle('off', st <= 0); hintDown.classList.toggle('off', st >= MAX_STAGE); }
     if (curl) { curl.destroy(); curl = null; }
     showColorDom(cur, peeled);   // keep the outgoing day looking as it was
     if (color) { setWhiteBlend(); slides[target].classList.add('peeled'); showColorDom(target, true); }
@@ -225,7 +252,7 @@
     animate(0, dir * H, () => {
       slides[cur].classList.remove('peeled'); showColorDom(cur, false);
       cur = target; place(0); setUrl(cur, push);
-      Promise.resolve(startCurl(false, color)).then(() => { busy = false; });
+      Promise.resolve(startCurl(false, color)).then(() => { busy = false; updateHints(cur, peeled, true); });
     });
   }
   function resetBlend() {
@@ -238,7 +265,7 @@
     document.body.style.background = '#fff'; document.documentElement.style.background = '#fff';
     document.documentElement.style.setProperty('--fg', '14 14 14');
     document.documentElement.style.setProperty('--arrow-c', '0 0 0');
-    document.documentElement.style.setProperty('--arrow-a', '1');
+    document.documentElement.style.setProperty('--arrow-a', '.7');
     document.documentElement.style.removeProperty('--halo');
   }
   function settle(from) { animate(from, 0, () => { place(0); if (!curl) startCurl(false); }); }
@@ -282,7 +309,7 @@
     if (e.type === 'pointercancel' && gg.moves.length) { ex = gg.moves[gg.moves.length - 1][0]; ey = gg.moves[gg.moves.length - 1][1]; }
     if (!gg.moved) {
       // a tap on an arrow steps the sequence: up arrow = back (newer), down arrow = forward (older)
-      if (gg.hint && !gg.hint.hidden && e.type === 'pointerup') { suppressClick = true; setTimeout(() => { suppressClick = false; }, 350); step(gg.hint.classList.contains('up') ? -1 : +1); }
+      if (gg.hint && !gg.hint.classList.contains('off') && e.type === 'pointerup') { suppressClick = true; setTimeout(() => { suppressClick = false; }, 350); step(gg.hint.classList.contains('up') ? -1 : +1); }
       return;
     }
     suppressClick = true;
@@ -321,7 +348,7 @@
     if (Math.abs(i - cur) === 1) { slideToDay(i, c, {push: false}); return; }
     if (curl) { curl.destroy(); curl = null; }
     if (c) setWhiteBlend(); else resetBlend();
-    peeled = c; cur = i; place(0); setUrl(cur, false); startCurl(false, c); alignBar(cur);
+    peeled = c; cur = i; place(0); setUrl(cur, false); startCurl(false, c); alignBar();
   });
   addEventListener('resize', () => { fitAll(); place(0); });
 

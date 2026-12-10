@@ -192,11 +192,11 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const lum = TINT_MODE ? 0.914 : 0.914 - t * 0.86;
       const v = Math.round(255 * lum);
       document.documentElement.style.setProperty('--fg', `${v} ${v} ${v}`);
-      // arrows: pure white on black -> pure black on white, same crossover curve as the text, full opacity.
+      // arrows: pure white on black -> pure black on white, same crossover curve as the text, steady 0.7 opacity.
       // (old tint mode keeps the faint off-white arrows)
       const av = TINT_MODE ? v : Math.round(255 * (1 - t));
       document.documentElement.style.setProperty('--arrow-c', `${av} ${av} ${av}`);
-      const arrow = TINT_MODE ? .26 : 1;
+      const arrow = TINT_MODE ? .26 : .7;
       document.documentElement.style.setProperty('--arrow-a', arrow.toFixed(3));
       // white mode: text crosses the background around the middle of the peel, so give it a soft halo there
       // (dark halo while the text is still light, light halo once it has turned dark). fades in and out around the crossover.
