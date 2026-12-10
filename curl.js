@@ -1,0 +1,231 @@
+/* straight outta fuji // page curl
+   the b&w print is a sheet of photo paper drawn in webgl. grab it (corner, or anywhere on the photo) and it rolls back
+   around a cylinder that follows the pointer: glossy front with a light highlight along the fold, matte white paper back,
+   a soft shadow on the color print underneath. release before halfway and it springs back; past halfway it lifts off.
+   tap (or drag) to put it back. the page background blends from black to the day's tint with the peel.
+   no webgl -> simple wipe reveal with the same gestures. */
+(function () {
+  const PI = Math.PI;
+  const VS = `
+attribute vec2 a_uv;
+uniform vec4 u_rect; uniform vec2 u_view; uniform vec2 u_F; uniform vec2 u_n; uniform float u_R;
+varying vec2 v_uv; varying vec3 v_nrm; varying float v_d;
+void main(){
+  vec2 p = u_rect.xy + a_uv * u_rect.zw;
+  float d = dot(p - u_F, u_n);
+  vec2 base = p - d * u_n;
+  float along = d, z = 0.0; vec3 nrm = vec3(0.0, 0.0, 1.0);
+  if (d > 0.0) {
+    if (d < 3.14159265 * u_R) {
+      float t = d / u_R;
+      along = u_R * sin(t); z = u_R * (1.0 - cos(t));
+      nrm = vec3(-sin(t) * u_n, cos(t));
+    } else {
+      along = -(d - 3.14159265 * u_R); z = 2.0 * u_R; nrm = vec3(0.0, 0.0, -1.0);
+    }
+  }
+  vec2 q = base + along * u_n;
+  v_uv = a_uv; v_nrm = nrm; v_d = d;
+  gl_Position = vec4(q.x / u_view.x * 2.0 - 1.0, 1.0 - q.y / u_view.y * 2.0, 0.5 - 0.45 * z / (2.0 * u_R + 1.0), 1.0);
+}`;
+  const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D u_tex; uniform float u_R; uniform float u_lift;
+varying vec2 v_uv; varying vec3 v_nrm; varying float v_d;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main(){
+  vec3 N = normalize(v_nrm);
+  bool back = N.z < 0.0; if (back) N = -N;
+  vec3 L = normalize(vec3(-0.35, -0.55, 1.0));
+  float flatL = L.z;
+  float diff = max(dot(N, L), 0.0) / flatL;             // 1.0 on flat paper
+  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+  float sp = max(pow(max(dot(N, H), 0.0), 48.0) - pow(H.z, 48.0), 0.0);
+  vec3 col;
+  if (back) {
+    vec3 paper = vec3(0.955, 0.948, 0.928);
+    float grain = (hash(floor(v_uv * 1400.0)) - 0.5) * 0.035;
+    vec3 ghost = texture2D(u_tex, v_uv).rgb;            // the faintest show-through of the print
+    col = paper * mix(0.78, 1.04, clamp(diff, 0.0, 1.2)) + grain - (1.0 - ghost) * 0.035;
+    col += sp * 0.05;                                   // matte: barely any sheen
+  } else {
+    col = texture2D(u_tex, v_uv).rgb * mix(1.0, diff, 0.9);
+    col += sp * 0.32;                                   // glossy highlight along the fold
+    if (v_d < 0.0) col *= 1.0 - 0.32 * u_lift * exp(v_d / (u_R * 1.1));  // shade under the curl
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+  const SVS = `attribute vec2 a_uv; uniform vec4 u_rect; uniform vec2 u_view; varying vec2 v_q;
+void main(){ vec2 p = u_rect.xy + a_uv * u_rect.zw; v_q = p; gl_Position = vec4(p.x / u_view.x * 2.0 - 1.0, 1.0 - p.y / u_view.y * 2.0, 0.99, 1.0); }`;
+  const SFS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+ uniform vec2 u_F; uniform vec2 u_n; uniform float u_R; uniform float u_k; varying vec2 v_q;
+void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
+  float a = u_k * 0.55 * exp(-(d - u_R) / (u_R * 1.4 + 6.0)); gl_FragColor = vec4(0.0, 0.0, 0.0, a); }`;
+
+  function hexRGB(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
+
+  function init(o) {
+    const photo = o.photo, bwImg = o.bwImg, tint = hexRGB(o.tint || '#000000');
+    const canvas = document.getElementById('gl');
+    let gl = null;
+    try { gl = canvas.getContext('webgl', {antialias: true, alpha: true, premultipliedAlpha: false}) || canvas.getContext('experimental-webgl'); } catch (e) {}
+    const mode = gl ? 'gl' : 'wipe';
+    let prog, sprog, buf, ibuf, nIdx, tex, sbuf, U = {}, SU = {};
+
+    if (gl) {
+      const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; };
+      const mk = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw gl.getProgramInfoLog(p); return p; };
+      try {
+        prog = mk(VS, FS); sprog = mk(SVS, SFS);
+      } catch (e) { console.warn('curl shader', e); gl = null; }
+    }
+    if (gl) {
+      const S = 72, uv = [], idx = [];
+      for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) uv.push(i / S, j / S);
+      for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const a = j * (S + 1) + i, b = a + 1, c = a + S + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+      nIdx = idx.length;
+      buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW);
+      ibuf = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+      sbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sbuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+      for (const k of ['a_uv']) U[k] = gl.getAttribLocation(prog, k);
+      for (const k of ['u_rect', 'u_view', 'u_F', 'u_n', 'u_R', 'u_tex', 'u_lift']) U[k] = gl.getUniformLocation(prog, k);
+      SU.a_uv = gl.getAttribLocation(sprog, 'a_uv');
+      for (const k of ['u_rect', 'u_view', 'u_F', 'u_n', 'u_R', 'u_k']) SU[k] = gl.getUniformLocation(sprog, k);
+      tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bwImg);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); photo.classList.remove('gl'); gl = null; });
+    }
+
+    // ---- state: o = corner offset from the bottom-right corner (css px, <= 0). spring toward target t.
+    let rect = photo.getBoundingClientRect();
+    const geo = () => { const w = rect.width, h = rect.height, diag = Math.hypot(w, h); return {w, h, diag, R: Math.max(12, diag * 0.05)}; };
+    const restO = () => { const s = Math.min(rect.width, rect.height); return [-s * 0.11, -s * 0.08]; };
+    const peelO = () => { const g = geo(); const k = (2.2 * g.diag + PI * g.R) / g.diag; return [-g.w * k, -g.h * k * 1.05]; };
+    let ox = 0, oy = 0, vx = 0, vy = 0, tx = 0, ty = 0, stiff = 170, state = 'rest', dragging = false, running = false, lastPeel = null;
+    const setT = (t, k) => { tx = t[0]; ty = t[1]; stiff = k || 170; kick(); };
+
+    function fold() {
+      const g = geo();
+      const cx = rect.left + g.w, cy = rect.top + g.h;
+      let px = Math.min(ox, -0.5), py = Math.min(oy, -0.5);
+      const D = Math.hypot(px, py), nx = -px / D, ny = -py / D;
+      const x = D >= PI * g.R ? (D + PI * g.R) / 2 : D;
+      const maxProj = g.w * nx + g.h * ny;
+      const progress = Math.max(0, Math.min(1, (x - g.R * 0.5) / maxProj));
+      return {g, cx, cy, nx, ny, x, F: [cx - x * nx, cy - x * ny], progress, wipe: Math.max(0, Math.min(1, (-ox + restO()[0]) / (g.w + restO()[0])))};
+    }
+
+    function paintBg(p) {
+      const e = p * p * (3 - 2 * p);
+      const c = tint.map(v => Math.round(v * e));
+      const s = `rgb(${c[0]},${c[1]},${c[2]})`;
+      document.body.style.background = s; document.documentElement.style.background = s;
+    }
+
+    function draw() {
+      rect = photo.getBoundingClientRect();
+      const f = fold();
+      const p = mode === 'gl' && gl ? f.progress : f.wipe;
+      paintBg(p);
+      const peeled = p > 0.5;
+      if (peeled !== lastPeel) { lastPeel = peeled; o.onPeel && o.onPeel(peeled); }
+      if (!(mode === 'gl' && gl)) { bwImg.style.clipPath = bwImg.style.webkitClipPath = `inset(0 ${(p * 100).toFixed(2)}% 0 0)`; return; }
+      const dpr = Math.min(devicePixelRatio || 1, 2), vw = canvas.clientWidth, vh = canvas.clientHeight;
+      if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) { canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr); }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const R = f.g.R, rectv = [rect.left, rect.top, f.g.w, f.g.h];
+      // shadow on the color print
+      gl.useProgram(sprog); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindBuffer(gl.ARRAY_BUFFER, sbuf); gl.enableVertexAttribArray(SU.a_uv); gl.vertexAttribPointer(SU.a_uv, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform4fv(SU.u_rect, rectv); gl.uniform2f(SU.u_view, vw, vh); gl.uniform2fv(SU.u_F, f.F); gl.uniform2f(SU.u_n, f.nx, f.ny); gl.uniform1f(SU.u_R, R);
+      gl.uniform1f(SU.u_k, Math.min(1, f.x / (R * 2)) * (1 - Math.max(0, f.progress - 0.75) * 4));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      // the sheet
+      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(U.a_uv); gl.vertexAttribPointer(U.a_uv, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U.u_tex, 0);
+      gl.uniform4fv(U.u_rect, rectv); gl.uniform2f(U.u_view, vw, vh); gl.uniform2fv(U.u_F, f.F); gl.uniform2f(U.u_n, f.nx, f.ny); gl.uniform1f(U.u_R, R);
+      gl.uniform1f(U.u_lift, Math.min(1, f.x / (R * 3)));
+      gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_SHORT, 0);
+    }
+
+    let tPrev = 0;
+    function frame(t) {
+      const dt = Math.min(0.033, tPrev ? (t - tPrev) / 1000 : 0.016); tPrev = t;
+      const c = 2 * Math.sqrt(stiff) * (dragging ? 1 : 0.92);
+      for (let i = 0; i < 2; i++) {
+        const h = dt / 2;
+        vx += (stiff * (tx - ox) - c * vx) * h; vy += (stiff * (ty - oy) - c * vy) * h;
+        ox += vx * h; oy += vy * h;
+      }
+      draw();
+      const settled = !dragging && Math.abs(tx - ox) < 0.3 && Math.abs(ty - oy) < 0.3 && Math.hypot(vx, vy) < 2;
+      if (settled) { ox = tx; oy = ty; vx = vy = 0; draw(); running = false; tPrev = 0; return; }
+      requestAnimationFrame(frame);
+    }
+    function kick() { if (!running) { running = true; requestAnimationFrame(frame); } }
+
+    // ---- gestures
+    let sx = 0, sy = 0, st = 0, o0 = [0, 0], pid = null, moved = false, lastMoves = [];
+    photo.addEventListener('pointerdown', e => {
+      if (pid !== null) return;
+      pid = e.pointerId; try { photo.setPointerCapture(pid); } catch (_) {}
+      sx = e.clientX; sy = e.clientY; st = performance.now(); moved = false; lastMoves = [[sx, sy, st]];
+      o0 = [ox, oy]; dragging = true; photo.classList.add('dragging');
+      e.preventDefault();
+    });
+    photo.addEventListener('pointermove', e => {
+      if (e.pointerId !== pid) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      const now = performance.now(); lastMoves.push([e.clientX, e.clientY, now]); if (lastMoves.length > 6) lastMoves.shift();
+      if (!moved) return;
+      const k = state === 'peeled' ? 2.6 : 1;              // bringing it back from off-screen needs less travel
+      const base = state === 'peeled' ? peelO() : o0;
+      setT([Math.min(-0.5, base[0] + dx * k), Math.min(-0.5, base[1] + dy * k)], 900);
+    });
+    const up = e => {
+      if (e.pointerId !== pid) return;
+      pid = null; dragging = false; photo.classList.remove('dragging');
+      const f = fold(), p = mode === 'gl' && gl ? f.progress : f.wipe;
+      if (!moved) { // tap toggles
+        if (state === 'peeled') { state = 'rest'; setT(restO(), 120); } else { state = 'peeled'; setT(peelO(), 60); }
+        return;
+      }
+      const a = lastMoves[0], b = lastMoves[lastMoves.length - 1], dtm = Math.max(1, b[2] - a[2]);
+      const vxp = (b[0] - a[0]) / dtm, vyp = (b[1] - a[1]) / dtm;   // px/ms
+      const flickOff = vxp + vyp < -1.1, flickBack = vxp + vyp > 1.1;
+      if ((p > 0.5 && !flickBack) || flickOff) { state = 'peeled'; setT(peelO(), 60); }
+      else { state = 'rest'; setT(restO(), 140); }
+    };
+    photo.addEventListener('pointerup', up); photo.addEventListener('pointercancel', up);
+    addEventListener('resize', () => { setT(state === 'peeled' ? peelO() : restO(), 400); });
+
+    if (mode === 'gl' && gl) {
+      draw(); photo.classList.add('gl');
+    }
+    // arrive flat, then lift the corner a touch so it reads as grabbable, with one small breath
+    ox = -0.6; oy = -0.6; setT(restO(), 90);
+    setTimeout(() => { if (!dragging && state === 'rest') { const r = restO(); setT([r[0] * 1.9, r[1] * 1.9], 110); setTimeout(() => { if (!dragging && state === 'rest') setT(restO(), 110); }, 520); } }, 1500);
+
+    window.__curl = { mode: () => (mode === 'gl' && gl ? 'gl' : 'wipe'), state: () => state, progress: () => { const f = fold(); return mode === 'gl' && gl ? f.progress : f.wipe; } };
+  }
+  window.Curl = {init};
+})();

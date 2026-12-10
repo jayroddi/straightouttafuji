@@ -1,0 +1,164 @@
+[
+ {
+  "n": "001",
+  "date": "2026-12-01",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "classic neg",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/001-bw.jpg",
+  "color": "img/001-color.jpg",
+  "thumb_bw": "img/t/001-bw.jpg",
+  "thumb_color": "img/t/001-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#253b16"
+ },
+ {
+  "n": "002",
+  "date": "2026-12-02",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "pro neg hi",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/002-bw.jpg",
+  "color": "img/002-color.jpg",
+  "thumb_bw": "img/t/002-bw.jpg",
+  "thumb_color": "img/t/002-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#3b2b16"
+ },
+ {
+  "n": "003",
+  "date": "2026-12-03",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "bleach bypass",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/003-bw.jpg",
+  "color": "img/003-color.jpg",
+  "thumb_bw": "img/t/003-bw.jpg",
+  "thumb_color": "img/t/003-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#32202b"
+ },
+ {
+  "n": "004",
+  "date": "2026-12-04",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "reala ace",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/004-bw.jpg",
+  "color": "img/004-color.jpg",
+  "thumb_bw": "img/t/004-bw.jpg",
+  "thumb_color": "img/t/004-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#332d1e"
+ },
+ {
+  "n": "005",
+  "date": "2026-12-05",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "astia",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/005-bw.jpg",
+  "color": "img/005-color.jpg",
+  "thumb_bw": "img/t/005-bw.jpg",
+  "thumb_color": "img/t/005-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#4b3d30"
+ },
+ {
+  "n": "006",
+  "date": "2026-12-06",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "classic chrome",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/006-bw.jpg",
+  "color": "img/006-color.jpg",
+  "thumb_bw": "img/t/006-bw.jpg",
+  "thumb_color": "img/t/006-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#4b4030"
+ },
+ {
+  "n": "007",
+  "date": "2026-12-07",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "eterna",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/007-bw.jpg",
+  "color": "img/007-color.jpg",
+  "thumb_bw": "img/t/007-bw.jpg",
+  "thumb_color": "img/t/007-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#322c20"
+ },
+ {
+  "n": "008",
+  "date": "2026-12-08",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "classic neg",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/008-bw.jpg",
+  "color": "img/008-color.jpg",
+  "thumb_bw": "img/t/008-bw.jpg",
+  "thumb_color": "img/t/008-color.jpg",
+  "w": 1365,
+  "h": 2048,
+  "tint": "#202832"
+ },
+ {
+  "n": "009",
+  "date": "2026-12-09",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "nostalgic neg",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/009-bw.jpg",
+  "color": "img/009-color.jpg",
+  "thumb_bw": "img/t/009-bw.jpg",
+  "thumb_color": "img/t/009-color.jpg",
+  "w": 2048,
+  "h": 1365,
+  "tint": "#3b161f"
+ }
+]

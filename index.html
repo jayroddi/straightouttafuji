@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
+<meta name="theme-color" content="#000000">
+<title>straight outta fuji</title>
+<link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="day">
+<header class="bar"><a href="./">straight outta fuji</a><a href="archive.html">archive</a></header>
+<main class="stage" id="stage">
+  <div class="photo" id="photo"><img class="color" id="color" alt=""><img class="bw" id="bw" alt=""></div>
+  <div class="cap" id="cap"><span class="b"></span><span class="c"></span></div>
+</main>
+<canvas id="gl"></canvas>
+<script src="curl.js"></script>
+<script>
+(async () => {
+  const days = await (await fetch('days.json', {cache: 'no-cache'})).json();
+  const want = new URLSearchParams(location.search).get('d');
+  const day = days.find(d => d.n === want) || days[days.length - 1];
+  const photo = document.getElementById('photo'), bw = document.getElementById('bw'), color = document.getElementById('color');
+  const cap = document.getElementById('cap');
+  const line = sim => `${day.n}/365 // ${day.camera} // ${sim} film sim`;
+  cap.querySelector('.b').textContent = line(day.bw_sim);
+  cap.querySelector('.c').textContent = day.color_sim ? line(day.color_sim) : line(day.bw_sim);
+  document.title = `${day.n}/365 // straight outta fuji`;
+  // size the photo to fit the stage at the image's aspect
+  const fit = () => {
+    const st = document.getElementById('stage'), cs = getComputedStyle(st);
+    const aw = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ah = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 36;
+    const r = day.w / day.h; let w = Math.min(aw, 1500), h = w / r;
+    if (h > ah) { h = ah; w = h * r; }
+    photo.style.width = Math.round(w) + 'px'; photo.style.height = Math.round(h) + 'px';
+  };
+  fit(); addEventListener('resize', fit);
+  color.src = day.color; bw.src = day.bw;
+  await Promise.all([bw, color].map(i => i.decode().catch(() => {})));
+  Curl.init({photo, bwImg: bw, tint: day.tint, onPeel: p => document.body.classList.toggle('peeled', p)});
+})();
+</script>
+</body>
+</html>
