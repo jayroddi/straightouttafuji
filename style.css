@@ -93,3 +93,12 @@ html,body{color:rgb(var(--fg))}
 .band{position:fixed;left:0;right:0;height:12px;z-index:50;background:#000}
 .band-top{top:0}
 .band-bottom{bottom:0}
+
+/* small footer "made w/ ♡ by @jayroddi" (jayroddi.dev): mid gray #767676 reads about equally on the black page and the white
+   color page (contrast ~4.5:1 on both). on the day page it floats at the bottom, clear of the caption and the swipe hint */
+.site-foot{text-align:center;font-size:10px;line-height:1;letter-spacing:.05em;color:#767676}
+.site-foot a{color:inherit;text-decoration:none;-webkit-touch-callout:none}
+@media (hover:hover){.site-foot a:hover{text-decoration:underline;text-underline-offset:3px}}
+body.day .site-foot{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:6;pointer-events:none}
+body.day .site-foot a{pointer-events:auto;touch-action:manipulation;padding:6px 4px}
+body.archive .site-foot{margin-top:-36px;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}

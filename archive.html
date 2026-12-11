@@ -17,11 +17,12 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/010-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261211150111">
+<link rel="stylesheet" href="style.css?v=20261211151329">
 </head>
 <body class="archive">
 <header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
 <main class="grid" id="grid"></main>
+<footer class="site-foot">made w/ &#x2764;&#xFE0E; by <a href="https://jayroddi.dev" target="_blank" rel="noopener noreferrer">@jayroddi</a></footer>
 <script>
 // desktop: title (left) + archive (right) line up with where a landscape photo's edges are on the day page at this window size
 (() => {
@@ -57,7 +58,7 @@
     t.onload = () => res(t.width === 1); t.onerror = () => res(false);
     t.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
   });
-  const [days, WEBP] = await Promise.all([fetch('days.json?v=20261211150111').then(r => r.json()), supportsWebp()]);
+  const [days, WEBP] = await Promise.all([fetch('days.json?v=20261211151329').then(r => r.json()), supportsWebp()]);
   // the color thumbnail only shows on hover, so touch devices (no hover) never download it
   const HOVER = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const thumb = (d, k) => (WEBP && d[k + '_webp']) || d[k];                 // webp where it decodes, else the jpeg

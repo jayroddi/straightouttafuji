@@ -17,7 +17,7 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/010-bw.jpg">
 <script>
 // start days.json right now (the page script awaits this same promise: one request, started before css / js arrive)
-window.__daysP = fetch('days.json?v=20261211150111').then(r => r.json());
+window.__daysP = fetch('days.json?v=20261211151329').then(r => r.json());
 // start the newest day's b&w webp before the css / js / days.json have even arrived, but only when the url does not ask
 // for another day (or the color print). the type lets a browser without webp skip it; same url + same request mode as the
 // <img> the page creates later, so it is downloaded exactly once. build.py keeps NEWEST_BW pointing at the newest day.
@@ -32,16 +32,17 @@ window.__daysP = fetch('days.json?v=20261211150111').then(r => r.json());
 </script>
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261211150111">
+<link rel="stylesheet" href="style.css?v=20261211151329">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
+<footer class="site-foot">made w/ &#x2764;&#xFE0E; by <a href="https://jayroddi.dev" target="_blank" rel="noopener noreferrer">@jayroddi</a></footer>
 <header class="bar"><a class="title" href="./">straight outta fuji</a><a class="side" href="archive.html">archive</a></header>
 <main class="stage" id="stage"></main>
 <div class="band band-top" aria-hidden="true"></div>
 <div class="band band-bottom" aria-hidden="true"></div>
 <div class="swipe-hint" id="swipe-hint" aria-hidden="true">swipe up</div>
-<script src="curl.js?v=20261211150111"></script>
+<script src="curl.js?v=20261211151329"></script>
 <script>
 (async () => {
   // can this browser decode webp? (tiny lossy image; Safari decodes webp but cannot encode it, so canvas.toDataURL is no test)
@@ -50,7 +51,7 @@ window.__daysP = fetch('days.json?v=20261211150111').then(r => r.json());
     t.onload = () => res(t.width === 1); t.onerror = () => res(false);
     t.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
   });
-  const [days, WEBP] = await Promise.all([window.__daysP || fetch('days.json?v=20261211150111').then(r => r.json()), supportsWebp()]);   // days: oldest -> newest
+  const [days, WEBP] = await Promise.all([window.__daysP || fetch('days.json?v=20261211151329').then(r => r.json()), supportsWebp()]);   // days: oldest -> newest
   // the print a slide loads: webp where it can be decoded, else the jpeg. (dataset.alt keeps the jpeg for a failed webp)
   const printUrl = (d, kind) => (WEBP && d[kind + '_webp']) || d[kind];
   const qs = new URLSearchParams(location.search);
@@ -665,6 +666,7 @@ window.__daysP = fetch('days.json?v=20261211150111').then(r => r.json());
 
   // a swipe that starts on a top-bar link must not also follow the link
   document.querySelector('.bar').addEventListener('click', e => { if (suppressClick) { e.preventDefault(); e.stopPropagation(); } }, true);
+  document.querySelector('.site-foot').addEventListener('click', e => { if (suppressClick) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('popstate', () => {
     const i = findDay(keyFromUrl());
     const c = new URLSearchParams(location.search).get('c') === '1';
