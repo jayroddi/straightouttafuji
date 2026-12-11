@@ -55,23 +55,15 @@ html,body{color:rgb(var(--fg))}
   padding:0 calc(env(safe-area-inset-right,0px) + 22px) 0 calc(env(safe-area-inset-left,0px) + 22px)}
 .zone.top{padding-top:calc(env(safe-area-inset-top,0px) + 44px)}
 .zone.bottom{padding-bottom:env(safe-area-inset-bottom,0px)}
-.hints{position:fixed;inset:0;z-index:4;pointer-events:none}
-.hint{position:absolute;left:50%;transform:translate(-50%,-50%);pointer-events:auto;
-  appearance:none;background:none;border:0;padding:14px 22px;margin:0;cursor:pointer;color:rgb(var(--arrow-c));opacity:var(--arrow-a);
-  display:flex;align-items:center;justify-content:center;transition:opacity .35s ease}
-.hint[hidden]{display:none}
-.hint svg{width:14px;height:8px;display:block;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
-/* one diagonal arrow icon (↘ single / ↖↘ double), shapes crossfade, never hides */
-.hint.diag{padding:0;width:56px;height:56px}
-.hint.diag .g{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transition:opacity .35s ease}
-.hint.diag svg{width:18px;height:18px;stroke-width:1.1}
-.hint.diag .double{opacity:0}
-.hint.diag.both .double{opacity:1}
-.hint.diag.both .single{opacity:0}
+/* first-visit "swipe up" hint (touch devices only), centered below the caption. fades in, fades out; nothing else moves */
+.swipe-hint{position:fixed;left:50%;top:80%;transform:translate(-50%,-50%);z-index:4;pointer-events:none;display:none;
+  font-size:11px;letter-spacing:.05em;color:#fff;opacity:0;transition:opacity 400ms ease;white-space:nowrap}
+.swipe-hint.show{opacity:.55}
+.swipe-hint.gone{opacity:0;transition:opacity 600ms ease}
+@media (pointer:coarse),(hover:none) and (any-pointer:coarse){.swipe-hint{display:block}}
 .cap{opacity:.78}
 body.archive{--fg:233 230 223}
 .bar a,.cap span{text-shadow:0 0 2px var(--halo,transparent),0 0 7px var(--halo,transparent)}
-.hint svg{filter:drop-shadow(0 0 1.5px var(--halo,transparent)) drop-shadow(0 0 3px var(--halo,transparent))}
 .zone{min-height:72px}
 .bar{-webkit-user-select:none;user-select:none}
 .bar a{-webkit-touch-callout:none}
