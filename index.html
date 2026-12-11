@@ -17,7 +17,7 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261210214821">
+<link rel="stylesheet" href="style.css?v=20261211015103">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
@@ -26,10 +26,10 @@
 <div class="band band-top" aria-hidden="true"></div>
 <div class="band band-bottom" aria-hidden="true"></div>
 <div class="hints" id="hints"><button class="hint diag" type="button" aria-label="next / previous"><span class="g single"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3 L21 21 M13 21 H21 V13"/></svg></span><span class="g double"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3 L21 21 M13 21 H21 V13 M11 3 H3 V11"/></svg></span></button></div>
-<script src="curl.js?v=20261210214821"></script>
+<script src="curl.js?v=20261211015103"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261210214821', {cache: 'no-cache'})).json();   // oldest -> newest
+  const days = await (await fetch('days.json?v=20261211015103', {cache: 'no-cache'})).json();   // oldest -> newest
   const qs = new URLSearchParams(location.search);
   const WANT_COLOR = qs.get('c') === '1';
   const TINT = qs.get('bg') === 'tint';
@@ -144,6 +144,7 @@
   const MAX_STAGE = days.length * 2 - 1;
   let peeled = new URLSearchParams(location.search).get('c') === '1';   // current stage is the color (peeled) one
   let busy = false;                                                     // a day-slide transition is running
+  let liveDrag = false;                                                 // a finger-driven swipe (or its release animation) is running
   let gen = 0;                                                          // invalidates stale async startCurl calls
 
   // fixed arrows (outside the sliding deck) so they never move or blink during swipes, peels or day changes.
@@ -253,7 +254,6 @@
       onPeel: p => {
         s.classList.toggle('peeled', p);
       },
-      onVerticalSwipe: dir => step(dir),
       onState: want => { if (want !== peeled) { peeled = want; setUrl(cur, false); updateHints(); } },
       onDrawn: () => { if (startPeeled) readyWhenColorDecoded(cur); else markPhotoReady(cur); }});
     photo.classList.toggle('show-color', startPeeled);   // peeled stage: the color print is shown directly
@@ -267,7 +267,7 @@
   function flushQueue() {
     queueTimer = null;
     if (queuedStep === null) return;
-    if (busy || anim) { queueTimer = setTimeout(flushQueue, 60); return; }
+    if (busy || anim || liveDrag) { queueTimer = setTimeout(flushQueue, 60); return; }
     const wait = stepLockUntil - performance.now();
     if (wait > 0) { queueTimer = setTimeout(flushQueue, wait); return; }
     const d = queuedStep; queuedStep = null;
@@ -275,7 +275,7 @@
   }
   function step(dir, {push = true} = {}) {
     const now = performance.now();
-    if (busy || anim || now < stepLockUntil) {
+    if (busy || anim || liveDrag || now < stepLockUntil) {
       if (queuedStep === null) { queuedStep = dir; if (!queueTimer) queueTimer = setTimeout(flushQueue, 60); }
       return;
     }
@@ -354,42 +354,137 @@
     anim = requestAnimationFrame(step);
   }
 
-  // ---- swipes above / below the photo step the sequence (swipes on the photo are classified in curl.js)
-  // any direction counts: the dominant axis decides (horizontal included). counts when the dominant travel >= 24px,
-  // or a fast flick (>= 12px at >= 0.08px/ms). left / up = forward (older), right / down = back (newer).
-  // diagonal-only swipes along the peel's diagonal (bottom-right <-> top-left):
-  // toward the top-left = forward (+1), toward the bottom-right = back (-1).
-  // the direction must be within ±30° of that 45° diagonal; travel >= 30px, or >= 15px on a fast flick.
-  function swipeDirFrom(x0, y0, ex, ey, moves) {
-    const dx = ex - x0, dy = ey - y0;
-    const along = -(dx + dy) / Math.SQRT2;          // > 0: toward top-left
-    const perp = (dx - dy) / Math.SQRT2;
-    if (along === 0) return 0;
-    if (Math.atan2(Math.abs(perp), Math.abs(along)) > 30 * Math.PI / 180) return 0;
-    const dist = Math.abs(along);                   // distance travelled along the diagonal
-    const v = moves.length ? dist / Math.max(1, performance.now() - moves[0][2]) : 0;
-    if (dist >= 30 || (dist >= 15 && v >= 0.08)) return along > 0 ? +1 : -1;
-    return 0;
+  // ---- reels-style swipes. any drag that is mostly vertical drives the transition live under the finger:
+  //   swipe up = forward (day N b&w -> day N color -> day N-1 b&w ...), swipe down = back.
+  // on the b&w <-> color step that is the webgl peel (progress tied to the finger distance); on a color -> next day step
+  // the deck slides 1:1. release: commit past 25% of the viewport height or on a flick (>= 0.35px/ms), else spring back.
+  // the first end of the sequence rubber-bands. a drag from the corner / curled flap is still a manual peel (curl.js).
+  const LOCK_PX = 9;            // movement before the axis locks (also the tap slop: a smaller movement is still a tap)
+  const AXIS_RATIO = 0.5;       // vertical when |dy| >= 0.5 * |dx|: a diagonal with a real vertical part still counts; mostly horizontal is ignored
+  const COMMIT_FRAC = 0.25;     // commit when the drag passes this fraction of the viewport height
+  const FLICK_V = 0.35;         // ... or when it is released at this speed (px/ms) toward the transition
+  const PEEL_SPAN = 0.5;        // finger travel (x viewport height) that takes the peel from flat to fully off
+  const rubber = d => { const dim = innerHeight * 0.2; return (1 - 1 / (d * 0.55 / dim + 1)) * dim; };   // ends: resisted pull
+  let cancelTw = null;
+
+  // build the transition for one direction (+1 forward / finger up, -1 back / finger down) from the current stage.
+  // set(d): follow the finger, d = px travelled in that direction. end(commit, v, done): release (v = px/ms toward the
+  // transition, can be negative). abort(): drop it right now (the finger came back through the start).
+  function makeTransition(dir) {
+    const H = innerHeight, st = stageOf(cur, peeled), next = st + dir;
+    const hold = on => { if (curl) curl.hold(on); };
+    if (next < 0 || next > MAX_STAGE) {                       // an end: newest b&w going back, oldest color going forward
+      hold(true);
+      let extra = 0;
+      const apply = x => { extra = x; place(x); };
+      const restore = () => { place(0); hold(false); };
+      return {kind: 'rubber', dir,
+        set(d) { apply(-dir * rubber(d)); },
+        end(commit, v, done) { cancelTw = Curl.tween(extra, 0, 0, apply, () => { cancelTw = null; restore(); done(); }); },
+        abort() { restore(); }};
+    }
+    const ti = dayOfStage(next), tc = colorOfStage(next);
+    if (ti === cur) {                                         // same day: the peel follows the finger
+      if (!curl || !curl.live.begin()) return {kind: 'none', dir, set() {}, abort() {}, end(commit, v, done) { done(); if (commit) step(dir); }};
+      const T = Math.max(160, H * PEEL_SPAN), s0 = peeled ? 1 : 0, sgn = tc ? 1 : -1, was = peeled;
+      return {kind: 'peel', dir,
+        set(d) { curl.live.set(s0 + sgn * Math.min(d / T, 1)); },
+        end(commit, v, done) { curl.live.end(commit ? tc : was, sgn * v / T, done); },
+        abort() { curl.live.set(s0); curl.live.end(was, 0, () => {}); }};
+    }
+    // another day: the deck slides under the finger, the page blends black <-> white with it
+    hold(true);
+    showColorDom(cur, peeled);
+    const from = peeled ? 1 : 0, to = tc ? 1 : 0, tintOf = tc ? days[ti].tint : days[cur].tint;
+    if (tc) { slides[ti].classList.add('peeled'); showColorDom(ti, true); requestColor(ti); readyWhenColorDecoded(ti); }
+    else {
+      const tbw = slides[ti].querySelector('.bw');
+      if (!tbw.getAttribute('src')) tbw.src = tbw.dataset.src;
+      if (loaded(tbw)) markPhotoReady(ti); else ensureImage(tbw).then(ok => { if (ok) markPhotoReady(ti); });
+    }
+    let extra = 0;
+    const apply = x => { extra = x; place(x); Curl.paintBlend(from + (to - from) * Math.min(1, Math.abs(x) / H), tintOf); };
+    const restore = () => {                                   // back to the stage we left
+      if (tc) { slides[ti].classList.remove('peeled'); showColorDom(ti, false); }
+      if (peeled) setWhiteBlend(cur); else resetBlend();
+      place(0); hold(false);
+    };
+    return {kind: 'slide', dir,
+      set(d) { apply(-dir * Math.min(d, H)); },
+      abort() { restore(); },
+      end(commit, v, done) {
+        if (!commit) { cancelTw = Curl.tween(extra, 0, -dir * v, apply, () => { cancelTw = null; restore(); done(); }); return; }
+        busy = true;
+        hintDiag.classList.toggle('both', next > 0 && next < MAX_STAGE);
+        if (curl) { curl.destroy(); curl = null; }
+        peeled = tc;
+        cancelTw = Curl.tween(extra, -dir * H, -dir * v, apply, () => {
+          cancelTw = null;
+          slides[cur].classList.remove('peeled'); showColorDom(cur, false);
+          if (tc) setWhiteBlend(ti); else resetBlend();
+          cur = ti; place(0); setUrl(cur, true);
+          Promise.resolve(startCurl(false, tc)).then(() => { busy = false; updateHints(cur, peeled, true); });
+          done();
+        });
+      }};
   }
+
   let g = null, suppressClick = false;
+  const stamp = e => { const t = e.timeStamp, n = performance.now(); return t > 0 && Math.abs(t - n) < 5000 ? t : n; };
+  function sample(e, y) {
+    g.y = y; g.x = e.clientX; const t = stamp(e);
+    g.s.push([t, y]); while (g.s.length > 2 && t - g.s[0][0] > 150) g.s.shift();
+  }
+  // finger velocity (px/ms, up = positive) over the last ~100ms of movement; zero if the finger rested >150ms before letting go
+  function fingerV(gg, now) {
+    const s = gg.s, last = s[s.length - 1];
+    if (s.length < 2 || now - last[0] > 150) return 0;
+    let first = s[0];
+    for (const p of s) if (last[0] - p[0] <= 100) { first = p; break; }
+    const dt = Math.max(8, last[0] - first[0]);                        // (one big jump between two samples still reads as a flick)
+    return first === last ? 0 : (first[1] - last[1]) / dt;
+  }
+  function applyLive() {
+    if (!g) return;
+    g.raf = 0;
+    if (g.mode !== 'vert' || g.ghost) return;
+    const up = g.y0 - g.y;
+    const dirNow = up > 0 ? +1 : up < 0 ? -1 : g.dir;
+    if (!dirNow) return;
+    if (g.tr && dirNow !== g.dir) { g.tr.abort(); g.tr = null; }   // the finger came back through the start: switch direction
+    if (!g.tr) { g.dir = dirNow; g.tr = makeTransition(dirNow); }
+    g.tr.set(Math.abs(up));
+  }
   document.addEventListener('pointerdown', e => {
-    const ph = slides[cur].querySelector('.photo').getBoundingClientRect();
-    const onPhoto = e.clientY >= ph.top && e.clientY <= ph.bottom && e.clientX >= ph.left && e.clientX <= ph.right;
-    if (onPhoto) return;
-    g = {id: e.pointerId, y0: e.clientY, x0: e.clientX, moves: [[e.clientX, e.clientY, performance.now()]], moved: false, hint: e.target.closest('.hint')};
+    if (g) { if (e.pointerId === g.id) return; endG({pointerId: g.id, type: 'pointercancel', clientX: g.x, clientY: g.y}); }   // a second finger / a lost release: let go of the old gesture (springs back)
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (curl && curl.cornerGrab()) return;                           // corner / flap: manual peel, curl.js runs it
+    const t = stamp(e);
+    g = {id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, s: [[t, e.clientY]], mode: 'pending', dir: 0, tr: null, raf: 0,
+      hint: e.target.closest ? e.target.closest('.hint') : null, onPhoto: !!(e.target.closest && e.target.closest('.photo')),
+      ghost: busy || !!anim || liveDrag || !!(curl && curl.busy())};   // a release animation is still running: don't grab it
   });
   document.addEventListener('pointermove', e => {
     if (!g || e.pointerId !== g.id) return;
-    if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 6) g.moved = true;
-    g.moves.push([e.clientX, e.clientY, performance.now()]); if (g.moves.length > 6) g.moves.shift();
+    sample(e, e.clientY);
+    if (g.mode === 'pending') {
+      const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (Math.hypot(dx, dy) < LOCK_PX) return;
+      g.mode = Math.abs(dy) >= AXIS_RATIO * Math.abs(dx) ? 'vert' : 'horiz';
+      if (g.mode === 'vert' && !g.ghost) {
+        liveDrag = true;
+        if (e.pointerType === 'mouse' && !g.onPhoto) { try { document.documentElement.setPointerCapture(g.id); } catch (_) {} }
+      }
+    }
+    if (g.mode === 'vert' && !g.ghost && !g.raf) g.raf = requestAnimationFrame(applyLive);
   }, {passive: true});
   const endG = e => {
     if (!g || e.pointerId !== g.id) return;
-    const gg = g; g = null;
-    let ex = e.clientX, ey = e.clientY;
-    if (e.type === 'pointercancel' && gg.moves.length) { ex = gg.moves[gg.moves.length - 1][0]; ey = gg.moves[gg.moves.length - 1][1]; }
-    if (!gg.moved) {
-      // a tap on an arrow steps the sequence: up arrow = back (newer), down arrow = forward (older)
+    const gg = g;
+    if (gg.raf) { cancelAnimationFrame(gg.raf); gg.raf = 0; }
+    if (gg.mode === 'pending') {
+      g = null;
+      // a tap (never reached the lock distance). a tap on the arrow icon steps the sequence
       if (gg.hint && e.type === 'pointerup') {
         suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
         if (gg.hint.classList.contains('both')) {
@@ -401,12 +496,31 @@
       }
       return;
     }
-    suppressClick = true;
-    setTimeout(() => { suppressClick = false; }, 350);
-    const dir = swipeDirFrom(gg.x0, gg.y0, ex, ey, gg.moves);
-    if (dir) step(dir);                                               // finger up / left = forward (older), finger down / right = back (newer)
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);   // a swipe that starts on a bar link must not follow it
+    const pointerUp = e.type === 'pointerup';
+    if (pointerUp) gg.y = e.clientY;                                   // final finger position (not a velocity sample)
+    const now = stamp(e);
+    g = null;
+    if (gg.mode === 'horiz') return;                                  // mostly horizontal: not ours, do nothing
+    if (gg.ghost) {                                                   // grabbed during a release animation: queue one step on a clear swipe
+      const dy = e.clientY - gg.y0;
+      if (pointerUp && Math.abs(dy) >= 30) step(dy < 0 ? +1 : -1);
+      return;
+    }
+    g = gg; applyLive(); g = null;                                    // apply the final finger position, then decide
+    const tr = gg.tr;
+    if (!tr) { liveDrag = false; return; }
+    const H = innerHeight, d = Math.abs(gg.y0 - gg.y);
+    const vd = tr.dir * fingerV(gg, now);                             // px/ms toward the transition
+    let commit;
+    if (!pointerUp || tr.kind === 'rubber') commit = false;           // a cancelled touch springs back; an end never commits
+    else if (vd >= FLICK_V && d >= 12) commit = true;                  // flick toward it
+    else if (vd <= -FLICK_V) commit = false;                          // flick back the other way
+    else commit = d >= COMMIT_FRAC * H;                               // slow drag: past 25% of the screen height
+    tr.end(commit, vd, () => { liveDrag = false; stepLockUntil = performance.now() + 120; });
   };
   document.addEventListener('pointerup', endG); document.addEventListener('pointercancel', endG);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && g) endG({pointerId: g.id, type: 'pointercancel', clientX: g.x, clientY: g.y}); });
 
   // never let Safari scroll, bounce or pull-to-refresh on the day page
   document.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, {passive: false});
@@ -436,7 +550,7 @@
     const i = findDay(keyFromUrl());
     const c = new URLSearchParams(location.search).get('c') === '1';
     if (i === cur && c === peeled) return;
-    if (busy) return;
+    if (busy || liveDrag) return;
     if (anim) { cancelAnimationFrame(anim); anim = null; }
     if (i === cur) { if (curl) curl.peelTo(c); return; }
     if (Math.abs(i - cur) === 1) { slideToDay(i, c, {push: false}); return; }
@@ -470,7 +584,7 @@
   setUrl(cur, false);
   if (peeled) { setWhiteBlend(); slides[cur].classList.add('peeled'); slides[cur].querySelector('.photo').classList.add('show-color'); requestColor(cur); }
   startCurl(true, peeled);
-  window.__nav = {cur: () => cur, date: () => days[cur].date, stage: () => stageOf(cur, peeled), peeled: () => peeled};
+  window.__nav = {live: () => liveDrag, busy: () => busy, cur: () => cur, date: () => days[cur].date, stage: () => stageOf(cur, peeled), peeled: () => peeled};
 })();
 </script>
 <div id="sab-probe" aria-hidden="true" style="position:fixed;bottom:0;left:0;width:0;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none"></div>

@@ -76,6 +76,63 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
 
   function hexRGB(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
 
+  // page colors for a blend amount e (0 = pure black page, 1 = pure white page / the day's tint in ?bg=tint mode):
+  // background + browser-chrome tint, text, arrow icon and halo. shared by the peel and the live day swipes.
+  function paintBlend(e, tint) {
+    if (typeof tint === 'string') tint = hexRGB(tint);
+    const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
+    const c = TINT_MODE ? tint.map(v => Math.round(v * e)) : [0, 1, 2].map(() => Math.round(255 * e));
+    const s = `rgb(${c[0]},${c[1]},${c[2]})`;
+    document.body.style.background = s; document.documentElement.style.background = s;
+    // iOS 26 Safari tints its status-bar / toolbar areas from the page: keep the theme-color meta + the fixed edge bands
+    // on the same blended color. (the fixed full-screen canvas stays transparent: a css background on it would paint
+    // over the photo, which sits in the page underneath it)
+    const hex = '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+    if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
+    document.querySelectorAll('.band').forEach(b => { b.style.backgroundColor = s; });
+    // text: white on black -> black on white (white default). in tint mode the background stays dark, so text stays light.
+    const k = 9, sg = x => 1 / (1 + Math.exp(-k * (x - 0.5)));
+    const t = (sg(e) - sg(0)) / (sg(1) - sg(0));          // s-curve, 0 at rest, 1 when peeled
+    const lum = TINT_MODE ? 0.914 : 0.914 - t * 0.86;
+    const v = Math.round(255 * lum);
+    const root = document.documentElement.style;
+    root.setProperty('--fg', `${v} ${v} ${v}`);
+    // arrows: pure white on black -> pure black on white, same crossover curve as the text, steady 0.7 opacity.
+    // (old tint mode keeps the faint off-white arrows)
+    const av = TINT_MODE ? v : Math.round(255 * (1 - t));
+    root.setProperty('--arrow-c', `${av} ${av} ${av}`);
+    root.setProperty('--arrow-a', (TINT_MODE ? .26 : .7).toFixed(3));
+    // white mode: text crosses the background around the middle of the peel, so give it a soft halo there
+    let halo = 0, hc = '0 0 0';
+    if (!TINT_MODE) {
+      const mid = Math.max(0, 1 - Math.abs(e - .5) / .3);
+      halo = 0.8 * mid;
+      hc = e < .5 ? '0 0 0' : '255 255 255';
+    }
+    root.setProperty('--halo', `rgb(${hc} / ${halo.toFixed(3)})`);
+  }
+  // ease-out tween from `from` to `to` that starts at the release velocity v0 (units/ms, used only when it points
+  // toward the target) and eases to a stop in 200-300ms (cubic hermite, end slope 0, start slope capped so it never overshoots).
+  // step(value) every frame, done() at the end; returns a cancel function.
+  function tween(from, to, v0, step, done) {
+    const D = to - from, dist = Math.abs(D);
+    let raf = 0, dead = false;
+    if (dist < 1e-6) { step(to); done && done(); return () => {}; }
+    const v = v0 * D > 0 ? Math.abs(v0) : 0;
+    const T = v > 0 ? Math.max(200, Math.min(300, 1.5 * dist / v)) : 300;
+    const m = v > 0 ? Math.min(3, v * T / dist) : 0;
+    const v0T = m * D, t0 = performance.now();
+    const frame = now => {
+      if (dead) return;
+      const u = Math.min(1, (Math.max(now, t0) - t0) / T);
+      const h01 = -2 * u * u * u + 3 * u * u, h10 = u * u * u - 2 * u * u + u;
+      step(from + D * h01 + v0T * h10);
+      if (u < 1) raf = requestAnimationFrame(frame); else { raf = 0; step(to); done && done(); }
+    };
+    raf = requestAnimationFrame(frame);
+    return () => { dead = true; if (raf) cancelAnimationFrame(raf); };
+  }
+
   function init(o) {
     const photo = o.photo, bwImg = o.bwImg, tint = hexRGB(o.tint || '#000000');
     let canvas = document.getElementById('gl');
@@ -127,7 +184,9 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     function useFallback() { photo.classList.remove('gl'); }
     // only hand the b&w sheet over to gl once a gl frame with the b&w texture has actually been drawn,
     // so the plain b&w <img> keeps covering the color print until then
-    function useGL() { if (glOK() && texReady) photo.classList.add('gl'); }
+    function useGL() { if (held) return; if (glOK() && texReady) photo.classList.add('gl'); }
+    let live = false, cancelLive = null;   // live = a finger-driven peel (vertical swipe) is in progress
+    let held = false;   // the deck is moving under a finger: the plain <img> layers stand in for the gl sheet
     let drawn = false;
     function reportDrawn() {
       if (drawn) return;
@@ -190,8 +249,6 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       return {g, cx, cy, nx, ny, x, F: [cx - x * nx, cy - x * ny], progress, wipe: Math.max(0, Math.min(1, (-ox + restO()[0]) / (g.w + restO()[0])))};
     }
 
-    const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
-    const bands = [...document.querySelectorAll('.band')];
     // progress of the resting pose (a small resting curl), so the blend can start from pure black at rest
     function restProgress() {
       const g = geo(), r = restO();
@@ -207,40 +264,12 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       const pb = p <= p0 ? 0 : (p - p0) / (1 - p0);
       const e = pb * pb * (3 - 2 * pb);
       if (Math.abs(e - lastE) < 0.0005) return; lastE = e;
-      const c = TINT_MODE ? tint.map(v => Math.round(v * e)) : [0, 1, 2].map(() => Math.round(255 * e));
-      const s = `rgb(${c[0]},${c[1]},${c[2]})`;
-      document.body.style.background = s; document.documentElement.style.background = s;
-      // iOS 26 Safari tints its status-bar / toolbar areas from the page: keep the theme-color meta on the same blended
-      // color. (the fixed full-screen canvas stays transparent: a css background on it would paint over the photo,
-      // which sits in the page underneath it)
-      const hex = '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
-      if (themeMeta && themeMeta.getAttribute('content') !== hex) themeMeta.setAttribute('content', hex);
-      bands.forEach(b => { b.style.backgroundColor = s; });
-      // text: white on black -> black on white (white default). in tint mode the background stays dark, so text stays light.
-      const k = 9, sg = x => 1 / (1 + Math.exp(-k * (x - 0.5)));
-      const t = (sg(e) - sg(0)) / (sg(1) - sg(0));          // s-curve, 0 at rest, 1 when peeled
-      const lum = TINT_MODE ? 0.914 : 0.914 - t * 0.86;
-      const v = Math.round(255 * lum);
-      document.documentElement.style.setProperty('--fg', `${v} ${v} ${v}`);
-      // arrows: pure white on black -> pure black on white, same crossover curve as the text, steady 0.7 opacity.
-      // (old tint mode keeps the faint off-white arrows)
-      const av = TINT_MODE ? v : Math.round(255 * (1 - t));
-      document.documentElement.style.setProperty('--arrow-c', `${av} ${av} ${av}`);
-      const arrow = TINT_MODE ? .26 : .7;
-      document.documentElement.style.setProperty('--arrow-a', arrow.toFixed(3));
-      // white mode: text crosses the background around the middle of the peel, so give it a soft halo there
-      // (dark halo while the text is still light, light halo once it has turned dark). fades in and out around the crossover.
-      let halo = 0, hc = '0 0 0';
-      if (!TINT_MODE) {
-        const mid = Math.max(0, 1 - Math.abs(e - .5) / .3);
-        halo = 0.8 * mid;
-        hc = e < .5 ? '0 0 0' : '255 255 255';
-      }
-      document.documentElement.style.setProperty('--halo', `rgb(${hc} / ${halo.toFixed(3)})`);
+      paintBlend(e, tint);
       o.onBlend && o.onBlend(e);
     }
 
     function draw() {
+      if (held) return;
       rect = photo.getBoundingClientRect();
       const f = fold();
       const p = glOK() ? f.progress : f.wipe;
@@ -273,7 +302,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
 
     let tPrev = 0;
     function frame(t) {
-      if (dead) { running = false; return; }
+      if (dead || live) { running = false; return; }
       const dt = Math.min(0.033, tPrev ? (t - tPrev) / 1000 : 0.016); tPrev = t;
       const c = 2 * Math.sqrt(stiff) * (dragging ? 1 : 0.92);
       for (let i = 0; i < 2; i++) {
@@ -309,43 +338,26 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       return false;
     }
 
-    // ---- swipe test shared by the photo: any direction; the dominant axis decides. counts when the dominant travel
-    // >= 24px, or a fast flick (>= 12px at >= 0.08px/ms). returns +1 (finger up / left = forward), -1 (down / right = back), 0.
-    // diagonal-only swipe along the peel's diagonal: toward top-left = forward (+1), toward bottom-right = back (-1);
-    // within ±30° of the 45° diagonal; >= 30px along it, or >= 15px on a fast flick
-    function swipeDir(e) {
-      let ex = e.clientX, ey = e.clientY;
-      if (e.type === 'pointercancel' && lastMoves.length) { ex = lastMoves[lastMoves.length - 1][0]; ey = lastMoves[lastMoves.length - 1][1]; }
-      const dx = ex - sx, dy = ey - sy;
-      const along = -(dx + dy) / Math.SQRT2;
-      const perp = (dx - dy) / Math.SQRT2;
-      if (along === 0) return 0;
-      if (Math.atan2(Math.abs(perp), Math.abs(along)) > 30 * Math.PI / 180) return 0;
-      const dist = Math.abs(along);
-      const vy = dist / Math.max(1, performance.now() - st);
-      if (dist >= 30 || (dist >= 15 && vy >= 0.08)) return along > 0 ? +1 : -1;
-      return 0;
-    }
-    // ---- gestures
-    let sx = 0, sy = 0, st = 0, o0 = [0, 0], pid = null, moved = false, lastMoves = [], corner = false, vertical = false;
+    // ---- gestures on the photo. only the corner / curled flap is a manual peel. a tap anywhere on the photo toggles the peel.
+    // any other drag is a sequence swipe: index.html owns it (vertical swipes drive the transition live through
+    // live.begin / set / end below), so here a drag past the slop just cancels the tap.
+    const TAP_SLOP = 9, CORNER_SLOP = 6;
+    let sx = 0, sy = 0, st = 0, o0 = [0, 0], pid = null, moved = false, lastMoves = [], corner = false;
     const onDown = e => {
-      if (pid !== null) return;
+      if (pid !== null || held || live) return;
       pid = e.pointerId; try { photo.setPointerCapture(pid); } catch (_) {}
       sx = e.clientX; sy = e.clientY; st = performance.now(); moved = false; lastMoves = [[sx, sy, st]];
-      corner = inCorner(sx, sy); vertical = false;
-      o0 = [ox, oy]; dragging = true; photo.classList.add('dragging');
+      corner = inCorner(sx, sy);
+      if (corner) { o0 = [ox, oy]; dragging = true; photo.classList.add('dragging'); }
       e.preventDefault();
     };
     photo.addEventListener('pointerdown', onDown);
     const onMove = e => {
       if (e.pointerId !== pid) return;
       const dx = e.clientX - sx, dy = e.clientY - sy;
-      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (Math.hypot(dx, dy) >= (corner ? CORNER_SLOP : TAP_SLOP)) moved = true;
+      if (!corner || !moved) return;
       const now = performance.now(); lastMoves.push([e.clientX, e.clientY, now]); if (lastMoves.length > 6) lastMoves.shift();
-      // outside the corner, a drag in any direction past the slop is a sequence swipe, not a manual peel
-      if (!corner && !vertical && moved) { vertical = true; dragging = false; photo.classList.remove('dragging'); }
-      if (vertical) return;
-      if (!moved) return;
       const k = state === 'peeled' ? 2.6 : 1;              // bringing it back from off-screen needs less travel
       const base = state === 'peeled' ? peelO() : o0;
       setT([Math.min(-0.5, base[0] + dx * k), Math.min(-0.5, base[1] + dy * k)], 900);
@@ -355,14 +367,14 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     photo.addEventListener('touchmove', blockTouch, {passive: false});
     const up = e => {
       if (e.pointerId !== pid) return;
-      pid = null; dragging = false; photo.classList.remove('dragging');
-      if (vertical) {
-        vertical = false;
-        // settle the sheet back where it was (it never followed this drag)
-        setT(state === 'peeled' ? peelO() : restO(), 140);
-        const dir = swipeDir(e);
-        if (dir) o.onVerticalSwipe && o.onVerticalSwipe(dir);
-        return;                                   // a swipe never toggles the peel like a tap
+      const wasCorner = corner;
+      pid = null; corner = false; dragging = false; photo.classList.remove('dragging');
+      if (!wasCorner) {
+        // not the corner: a tap toggles the peel; a drag (past the slop, any direction) is a swipe handled elsewhere
+        if (moved || e.type === 'pointercancel' || held || live) return;
+        if (state === 'peeled') { state = 'rest'; setT(restO(), 120); } else { state = 'peeled'; setT(peelO(), 60); }
+        o.onState && o.onState(state === 'peeled');
+        return;
       }
       const f = fold(), p = glOK() ? f.progress : f.wipe;
       if (!moved) { // tap toggles (only a real release; a cancelled touch is not a tap)
@@ -389,10 +401,67 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     else { ox = -0.6; oy = -0.6; setT(restO(), 90); }
     if (o.intro !== false) setTimeout(() => { if (!dead && !dragging && state === "rest") { const r = restO(); setT([r[0] * 1.9, r[1] * 1.9], 110); setTimeout(() => { if (!dead && !dragging && state === "rest") setT(restO(), 110); }, 520); } }, 1500);
 
+
+    // ---- live peel: a vertical swipe drives the peel 1:1 (s = 0 flat .. 1 fully off, tied to the finger distance).
+    // s maps to the fold position x linearly, so peel progress follows the finger; the path is the same diagonal the
+    // corner peel uses (rest corner -> far corner).
+    function livePose(s) {
+      const g = geo(), r0 = restO(), p1 = peelO();
+      if (!glOK()) {   // no-webgl wipe: the clip is tied to ox directly
+        const w = r0[0] - s * (g.w + r0[0]);
+        return [Math.min(-0.5, w), r0[1] + s * (p1[1] - r0[1]) * 0.4];
+      }
+      const D0 = Math.hypot(r0[0], r0[1]), D1 = Math.hypot(p1[0], p1[1]);
+      const x0 = D0 >= PI * g.R ? (D0 + PI * g.R) / 2 : D0;
+      const nx1 = -p1[0] / D1, ny1 = -p1[1] / D1;
+      const xEnd = (g.w * nx1 + g.h * ny1) + 1.2 * g.R;            // the whole sheet, roll included, is off the photo
+      const x = x0 + (xEnd - x0) * s;
+      const D = x >= PI * g.R ? 2 * x - PI * g.R : x;
+      const a0 = -r0[0] / D0, b0 = -r0[1] / D0;                    // path direction blends from the rest pose's to the peeled one's
+      let dx = a0 + (nx1 - a0) * s, dy = b0 + (ny1 - b0) * s;
+      const L = Math.hypot(dx, dy); dx /= L; dy /= L;
+      return s <= 0 ? r0 : [-D * dx, -D * dy];
+    }
+    let sNow = 0;
+    const setS = s => { sNow = Math.max(0, Math.min(1, s)); const q = livePose(sNow); ox = tx = q[0]; oy = ty = q[1]; vx = vy = 0; draw(); };
+    const live_api = {
+      // start following a finger from the current resting stage. false if it can't (held / being dragged by hand)
+      begin() {
+        if (dead || held || pid !== null && corner) return false;
+        if (cancelLive) { cancelLive(); cancelLive = null; }
+        live = true; dragging = false;
+        setS(state === 'peeled' ? 1 : 0);
+        return true;
+      },
+      set(s) { if (live && !dead) setS(s); },
+      // let go: ease to the peeled (true) or flat (false) pose starting at the release velocity vs (s per ms)
+      end(wantPeeled, vs, done) {
+        if (!live || dead) { done && done(); return; }
+        const changed = wantPeeled !== (state === 'peeled');
+        if (changed) { state = wantPeeled ? 'peeled' : 'rest'; o.onState && o.onState(wantPeeled); }
+        const cur = sNow;
+        cancelLive = tween(cur, wantPeeled ? 1 : 0, vs, v => setS(v), () => {
+          cancelLive = null;
+          const r = wantPeeled ? peelO() : restO(); ox = tx = r[0]; oy = ty = r[1]; vx = vy = 0;
+          live = false; draw(); done && done();
+        });
+      },
+    };
+    // hold: the deck is sliding under a finger, so the plain <img> layers stand in for the gl sheet (as in a day change).
+    function hold(on) {
+      if (dead || held === on) return;
+      held = on;
+      if (on) {
+        useFallback();
+        if (gl && !gl.isContextLost()) gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        bwImg.style.clipPath = bwImg.style.webkitClipPath = '';
+      } else { lastE = -1; useGL(); draw(); }
+    }
+
     window.__curl = { mode: () => (glOK() ? 'gl' : 'wipe'), state: () => state, progress: () => { const f = fold(); return glOK() ? f.progress : f.wipe; } };
     return {
       destroy() {
-        dead = true; removeEventListener('resize', onResize);
+        dead = true; if (cancelLive) cancelLive(); removeEventListener('resize', onResize);
       clearTimeout(lostTimer);
       if (listening) { listening.removeEventListener('webglcontextlost', onLost); listening.removeEventListener('webglcontextrestored', onRestored); listening = null; }
         photo.removeEventListener('pointerdown', onDown); photo.removeEventListener('pointermove', onMove);
@@ -403,6 +472,9 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
         bwImg.style.clipPath = bwImg.style.webkitClipPath = '';
       },
       redraw() { if (!dead) draw(); },
+      live: live_api, hold,
+      cornerGrab: () => pid !== null && corner,
+      busy: () => live || held,
       // called when the page comes back (tab visible again, bfcache restore, orientation/resize)
       resume() {
         if (dead) return;
@@ -428,5 +500,5 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
       mode: () => (glOK() ? 'gl' : 'wipe'),
     };
   }
-  window.Curl = {init};
+  window.Curl = {init, paintBlend, tween};
 })();
