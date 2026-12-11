@@ -87,6 +87,10 @@ body.archive{--fg:233 230 223}
 .photo.ready{opacity:1;transition:opacity .25s ease}
 .photo .color{visibility:hidden}
 .photo.bw-drawn .color,.photo.show-color .color{visibility:visible}
+/* broken-image guard: a photo <img> that failed to load, or has no src, is never painted (no broken-image icon).
+   on a color stage whose color print failed, the day's b&w print stands in until the color print loads. */
+.photo img.failed,.photo img:not([src]){visibility:hidden!important}
+.photo.show-color.color-failed .bw,.peeled .photo.color-failed .bw{visibility:visible!important}
 
 /* iOS 26 Safari bar tint donors: thin fixed full-width strips pinned to the top and bottom edges. Safari 26 ignores
    theme-color and tints each bar from the fixed/sticky element at that edge; a full-screen fixed layer (our canvas,

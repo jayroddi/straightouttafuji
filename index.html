@@ -17,7 +17,7 @@
 <meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261211032457">
+<link rel="stylesheet" href="style.css?v=20261211045108">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
@@ -26,10 +26,10 @@
 <div class="band band-top" aria-hidden="true"></div>
 <div class="band band-bottom" aria-hidden="true"></div>
 <div class="swipe-hint" id="swipe-hint" aria-hidden="true">swipe up</div>
-<script src="curl.js?v=20261211032457"></script>
+<script src="curl.js?v=20261211045108"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261211032457', {cache: 'no-cache'})).json();   // oldest -> newest
+  const days = await (await fetch('days.json?v=20261211045108', {cache: 'no-cache'})).json();   // oldest -> newest
   const qs = new URLSearchParams(location.search);
   const WANT_COLOR = qs.get('c') === '1';
   const TINT = qs.get('bg') === 'tint';
@@ -184,13 +184,66 @@
     addEventListener('wheel', hideSwipeHint, {capture: true, passive: true});
   }
   // show a slide's color print directly (no webgl sheet) while a peeled day slides in / out
-  function showColorDom(i, on) { slides[i].querySelector('.photo').classList.toggle('show-color', on); }
+  function showColorDom(i, on) {
+    const ph = slides[i].querySelector('.photo');
+    ph.classList.toggle('show-color', on);
+    const col = ph.querySelector('.color');
+    if ((on || ph.closest('.slide').classList.contains('peeled')) && col.classList.contains('failed')) fallbackForColor(col);
+    else if (!on) ph.classList.remove('color-failed');
+  }
 
   // make sure an <img> is loaded and decoded. one retry (fresh request) if it failed or never arrived.
   // (naturalWidth > 0 alone is not enough: under a slow network an <img> can report its size while still downloading)
   const loaded = im => im.complete && im.naturalWidth > 0;
+  const srcOf = im => im.dataset.src || (im.getAttribute('src') || '').replace(/[?&]r=\d+$/, '');
+  // broken-image guard: an <img> that failed (or has no src) must never be painted, or Safari draws its broken-image "?"
+  // icon. a failed image is hidden (class failed) and fetched again a few times; once it loads it is shown again.
+  const RETRY_DELAYS = [1500, 4000, 10000, 20000];
+  function markFailed(im) {
+    if (!im || im.tagName !== 'IMG' || loaded(im)) return;
+    im.classList.add('failed');
+    if (im.classList.contains('color')) fallbackForColor(im);
+    scheduleRetry(im);
+  }
+  function markLoaded(im) {
+    if (!loaded(im)) return;
+    im.classList.remove('failed');
+    im.dataset.tries = '0';
+    if (im.classList.contains('color')) { const ph = im.closest('.photo'); if (ph) ph.classList.remove('color-failed'); }
+  }
+  // color stage whose color print failed: show this day's b&w print instead of an empty box
+  function fallbackForColor(im) {
+    const ph = im.closest('.photo'); const sl = im.closest('.slide');
+    if (!ph || !(ph.classList.contains('show-color') || (sl && sl.classList.contains('peeled')))) return;
+    const bw = ph.querySelector('.bw');
+    if (bw && !bw.getAttribute('src')) bw.src = bw.dataset.src;
+    if (bw && loaded(bw)) ph.classList.add('color-failed');
+    else if (bw) bw.addEventListener('load', () => { if (im.classList.contains('failed')) fallbackForColor(im); }, {once: true});
+  }
+  function scheduleRetry(im) {
+    if (im.dataset.retryPending) return;
+    const n = +(im.dataset.tries || 0);
+    if (n >= RETRY_DELAYS.length + 2) return;
+    im.dataset.retryPending = '1';
+    setTimeout(() => { delete im.dataset.retryPending; retryImage(im); }, RETRY_DELAYS[Math.min(n, RETRY_DELAYS.length - 1)]);
+  }
+  function retryImage(im) {
+    if (loaded(im)) { markLoaded(im); return; }
+    if (!im.getAttribute('src') && !im.dataset.src) return;
+    const n = +(im.dataset.tries || 0) + 1; im.dataset.tries = String(n);
+    const src = srcOf(im);
+    im.src = src + (src.includes('?') ? '&' : '?') + 'r=' + n;
+  }
+  function retryFailedImages() {
+    document.querySelectorAll('.photo img.failed').forEach(im => { im.dataset.tries = '0'; retryImage(im); });
+  }
+  document.addEventListener('error', e => { if (e.target && e.target.tagName === 'IMG' && e.target.closest('.photo')) markFailed(e.target); }, true);
+  document.addEventListener('load', e => { if (e.target && e.target.tagName === 'IMG' && e.target.closest('.photo')) markLoaded(e.target); }, true);
+  addEventListener('online', retryFailedImages);
+
   async function ensureImage(im, retried = false) {
     try {
+      if (im.getAttribute('src') === null && im.dataset.src) im.src = im.dataset.src;   // never wait on an <img> that has no src
       if (!loaded(im)) {
         await new Promise((res, rej) => {
           // a slow but progressing download is not a failure: only give up (and retry) if nothing arrived at all
@@ -201,11 +254,15 @@
           else if (im.complete) { clearTimeout(t); rej(new Error('broken')); }
         });
       }
-      await im.decode();
+      // decode() can reject although the image itself loaded (e.g. under memory pressure). the <img> still paints,
+      // so that is not a failure: only a missing/failed image is retried (re-fetching a good image only adds risk).
+      try { await im.decode(); } catch (e) { if (!loaded(im)) throw e; }
+      markLoaded(im);
       return true;
     } catch (e) {
-      if (retried) return false;
-      const src = im.dataset.src || im.getAttribute('src');
+      if (retried) { markFailed(im); return false; }
+      const src = srcOf(im);
+      if (!src) { markFailed(im); return false; }
       im.dataset.src = src;
       im.removeAttribute('src');
       im.src = src + (src.includes('?') ? '&' : '?') + 'r=1';
@@ -267,8 +324,13 @@
     curl = Curl.init({photo, bwImg: bw, tint: days[cur].tint, intro: startPeeled ? false : intro, startPeeled,
       onPeel: p => {
         s.classList.toggle('peeled', p);
+        const col = s.querySelector('.color');
+        if (p && col.classList.contains('failed')) fallbackForColor(col); else if (!p) s.querySelector('.photo').classList.remove('color-failed');
       },
-      onState: want => { if (want !== peeled) { peeled = want; setUrl(cur, false); } },
+      onState: want => { if (want !== peeled) { peeled = want; setUrl(cur, false); }
+        // keep the plain <img> layers in step with the stage: without webgl (or after context loss) they are what is
+        // shown, and a stale show-color would show the color print on a b&w stage
+        showColorDom(cur, want); },
       onDrawn: () => { if (startPeeled) readyWhenColorDecoded(cur); else markPhotoReady(cur); }});
     photo.classList.toggle('show-color', startPeeled);   // peeled stage: the color print is shown directly
     if (startPeeled) { requestColor(cur); readyWhenColorDecoded(cur); }
@@ -385,6 +447,11 @@
     const hold = on => { if (curl) curl.hold(on); };
     if (next < 0 || next > MAX_STAGE) {                       // an end: newest b&w going back, oldest color going forward
       hold(true);
+      // the plain <img> layers now stand in for the gl sheet: make them show exactly this stage's print.
+      // (a same-day peel back to b&w leaves show-color on the photo, and a peel to color / a wipe-mode color stage can
+      // leave it off, so without this the end pull could reveal the other print.)
+      showColorDom(cur, peeled);
+      slides[cur].classList.toggle('peeled', peeled);
       let extra = 0;
       const apply = x => { extra = x; place(x); };
       const restore = () => { place(0); hold(false); };
@@ -572,6 +639,7 @@
       const results = await Promise.all(imgs.map(im => ensureImage(im)));
       if (curl) { curl.resume(); if (results.some(Boolean)) curl.refreshTexture(); }
       else startCurl(false, peeled);
+      retryFailedImages();
     } finally { resuming = false; }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resumePage(); });
