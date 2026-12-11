@@ -49,11 +49,12 @@ html,body{color:rgb(var(--fg))}
 #gl{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:1}
 .stage{position:absolute;inset:0;display:block;padding:0;overflow:hidden;touch-action:none}
 .slide{position:absolute;inset:0;display:flex;flex-direction:column;will-change:transform}
+/* the photo + caption unit is centered between the header text (bottom = safe top + 40px) and the footer
+   (top = safe bottom + 22px): the slide is inset to that band and the two zones split what is left equally */
+.slide{top:calc(env(safe-area-inset-top,0px) + 40px);bottom:calc(env(safe-area-inset-bottom,0px) + 22px)}
 .zone{flex:1 1 0;min-height:72px;display:flex;align-items:center;justify-content:center;position:relative}
 .mid{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;
   padding:0 calc(env(safe-area-inset-right,0px) + 22px) 0 calc(env(safe-area-inset-left,0px) + 22px)}
-.zone.top{padding-top:calc(env(safe-area-inset-top,0px) + 44px)}
-.zone.bottom{padding-bottom:env(safe-area-inset-bottom,0px)}
 /* first-visit "swipe up" hint (touch devices only), centered below the caption. fades in, fades out; nothing else moves */
 .swipe-hint{position:fixed;left:50%;top:80%;transform:translate(-50%,-50%);z-index:4;pointer-events:none;display:none;
   font-size:11px;letter-spacing:.05em;color:#fff;opacity:0;transition:opacity 400ms ease;white-space:nowrap}
