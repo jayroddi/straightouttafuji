@@ -12,12 +12,27 @@
 <meta property="og:title" content="straight outta fuji">
 <meta property="og:description" content="straight outta fuji // one daily snap a day from a fujifilm x100vi, black and white on top with the color version underneath.">
 <meta property="og:url" content="https://straightouttafuji.com/">
-<meta property="og:image" content="https://straightouttafuji.com/img/009-bw.jpg">
+<meta property="og:image" content="https://straightouttafuji.com/img/010-bw.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://straightouttafuji.com/img/009-bw.jpg">
+<meta name="twitter:image" content="https://straightouttafuji.com/img/010-bw.jpg">
+<script>
+// start days.json right now (the page script awaits this same promise: one request, started before css / js arrive)
+window.__daysP = fetch('days.json?v=20261211150111').then(r => r.json());
+// start the newest day's b&w webp before the css / js / days.json have even arrived, but only when the url does not ask
+// for another day (or the color print). the type lets a browser without webp skip it; same url + same request mode as the
+// <img> the page creates later, so it is downloaded exactly once. build.py keeps NEWEST_BW pointing at the newest day.
+(() => {
+  const NEWEST_BW = 'img/w/010-bw.webp';
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('d') || qs.get('c') === '1' || location.hash.length > 1) return;
+  const l = document.createElement('link');
+  l.rel = 'preload'; l.as = 'image'; l.type = 'image/webp'; l.href = NEWEST_BW; l.setAttribute('fetchpriority', 'high');
+  document.head.appendChild(l);
+})();
+</script>
 <link rel="preload" href="fonts/jbm-italic.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=20261211045108">
+<link rel="stylesheet" href="style.css?v=20261211150111">
 </head>
 <body class="day">
 <canvas id="gl"></canvas>
@@ -26,10 +41,18 @@
 <div class="band band-top" aria-hidden="true"></div>
 <div class="band band-bottom" aria-hidden="true"></div>
 <div class="swipe-hint" id="swipe-hint" aria-hidden="true">swipe up</div>
-<script src="curl.js?v=20261211045108"></script>
+<script src="curl.js?v=20261211150111"></script>
 <script>
 (async () => {
-  const days = await (await fetch('days.json?v=20261211045108', {cache: 'no-cache'})).json();   // oldest -> newest
+  // can this browser decode webp? (tiny lossy image; Safari decodes webp but cannot encode it, so canvas.toDataURL is no test)
+  const supportsWebp = () => new Promise(res => {
+    const t = new Image();
+    t.onload = () => res(t.width === 1); t.onerror = () => res(false);
+    t.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+  });
+  const [days, WEBP] = await Promise.all([window.__daysP || fetch('days.json?v=20261211150111').then(r => r.json()), supportsWebp()]);   // days: oldest -> newest
+  // the print a slide loads: webp where it can be decoded, else the jpeg. (dataset.alt keeps the jpeg for a failed webp)
+  const printUrl = (d, kind) => (WEBP && d[kind + '_webp']) || d[kind];
   const qs = new URLSearchParams(location.search);
   const WANT_COLOR = qs.get('c') === '1';
   const TINT = qs.get('bg') === 'tint';
@@ -71,10 +94,12 @@
       </div>
       <div class="zone bottom"></div>`;
     // b&w loads first (high priority); the color print is requested once the b&w has decoded (and is hidden until drawn)
-    // only the day being opened loads its b&w up front; the other days' b&w load once it has been drawn
-    if (i === INITIAL_CUR) el.querySelector('.bw').src = d.bw;
-    el.querySelector('.bw').setAttribute('fetchpriority', i === INITIAL_CUR ? 'high' : 'low');
-    el.querySelector('.color').dataset.src = d.color; el.querySelector('.bw').dataset.src = d.bw;
+    // only the day being opened loads its b&w up front; its color print and its neighbours' prints follow (prefetchAround)
+    const bwEl = el.querySelector('.bw'), colorEl = el.querySelector('.color');
+    bwEl.dataset.src = printUrl(d, 'bw'); colorEl.dataset.src = printUrl(d, 'color');
+    if (WEBP && d.bw_webp) { bwEl.dataset.alt = d.bw; colorEl.dataset.alt = d.color; }
+    bwEl.setAttribute('fetchpriority', i === INITIAL_CUR ? 'high' : 'low');
+    if (i === INITIAL_CUR) bwEl.src = bwEl.dataset.src;
     el.querySelector('.b .l1').textContent = simLine(d, d.bw_sim);
     el.querySelector('.b .l2').textContent = streakText(d);
     el.querySelector('.c .l1').textContent = simLine(d, d.color_sim || d.bw_sim);
@@ -231,6 +256,7 @@
     if (loaded(im)) { markLoaded(im); return; }
     if (!im.getAttribute('src') && !im.dataset.src) return;
     const n = +(im.dataset.tries || 0) + 1; im.dataset.tries = String(n);
+    if (n >= 2 && im.dataset.alt) { im.dataset.src = im.dataset.alt; delete im.dataset.alt; }   // the webp keeps failing: try the jpeg
     const src = srcOf(im);
     im.src = src + (src.includes('?') ? '&' : '?') + 'r=' + n;
   }
@@ -238,16 +264,26 @@
     document.querySelectorAll('.photo img.failed').forEach(im => { im.dataset.tries = '0'; retryImage(im); });
   }
   document.addEventListener('error', e => { if (e.target && e.target.tagName === 'IMG' && e.target.closest('.photo')) markFailed(e.target); }, true);
-  document.addEventListener('load', e => { if (e.target && e.target.tagName === 'IMG' && e.target.closest('.photo')) markLoaded(e.target); }, true);
+  document.addEventListener('load', e => {
+    const im = e.target;
+    if (!im || im.tagName !== 'IMG' || !im.closest('.photo')) return;
+    markLoaded(im);
+    // the viewed day's b&w arrived only after the page had given up waiting for it (a very slow or interrupted download):
+    // the sheet has no texture and the photo is still hidden, so hand the image to the sheet now
+    if (curl && im.classList.contains('bw') && im.closest('.slide') === slides[cur] && !im.closest('.photo').classList.contains('ready')) { curl.refreshTexture(); curl.redraw(); }
+  }, true);
   addEventListener('online', retryFailedImages);
 
+  const STALL_MS = 45000;   // nothing received at all for this long -> re-request (was 15 s)
   async function ensureImage(im, retried = false) {
     try {
       if (im.getAttribute('src') === null && im.dataset.src) im.src = im.dataset.src;   // never wait on an <img> that has no src
       if (!loaded(im)) {
         await new Promise((res, rej) => {
-          // a slow but progressing download is not a failure: only give up (and retry) if nothing arrived at all
-          const t = setTimeout(() => { if (im.naturalWidth > 0 && !im.complete) { im.addEventListener('load', () => res(), {once: true}); } else rej(new Error('timeout')); }, 15000);
+          // a slow cellular download is not a failure. only a request that has produced nothing at all (no size known yet)
+          // for STALL_MS is treated as stuck and re-requested; once the size is known (a progressive jpeg / webp is
+          // arriving) it is simply waited for: the browser reports a real error if the connection dies.
+          const t = setTimeout(() => { if (!(im.naturalWidth > 0 && !im.complete)) rej(new Error('timeout')); }, STALL_MS);
           im.addEventListener('load', () => { clearTimeout(t); res(); }, {once: true});
           im.addEventListener('error', () => { clearTimeout(t); rej(new Error('error')); }, {once: true});
           if (loaded(im)) { clearTimeout(t); res(); }          // finished between the check and the listeners
@@ -278,21 +314,41 @@
     const c = slides[i].querySelector('.color');
     if (!c.getAttribute('src')) c.src = c.dataset.src;
   }
-  // mark a photo as drawn. colorStage = this slide is being shown as the color print (peeled) directly.
-  function markPhotoReady(i, colorStage = false) {
+  // ---- what gets downloaded: the day being viewed (b&w first, then its color print), then its immediate neighbours,
+  // one print at a time so they never compete with what is on screen. every other day stays unrequested until the visitor
+  // gets next to it (each time the viewed day changes, prefetchAround runs again for the new neighbours).
+  const askedFor = im => im.getAttribute('src') !== null;
+  function askFor(im, prio) {
+    if (askedFor(im) || !im.dataset.src) return null;
+    im.setAttribute('fetchpriority', prio);
+    im.src = im.dataset.src;
+    return im;
+  }
+  const settleOf = im => new Promise(res => {                       // loaded, failed, or 8 s later: whichever comes first
+    if (!im || loaded(im)) return res();
+    const done = () => { clearTimeout(t); im.removeEventListener('load', done); im.removeEventListener('error', done); res(); };
+    const t = setTimeout(done, 8000);
+    im.addEventListener('load', done); im.addEventListener('error', done);
+  });
+  let prefetchGen = 0;
+  async function prefetchAround(i) {
+    const my = ++prefetchGen;
+    const bwOf = n => slides[n].querySelector('.bw'), colorOf = n => slides[n].querySelector('.color');
+    // the day itself, then older (a swipe up goes there first), then newer
+    const order = [[colorOf(i), 'high']];
+    for (const n of [i - 1, i + 1]) if (n >= 0 && n < days.length) order.push([bwOf(n), 'low'], [colorOf(n), 'low']);
+    for (const [im, prio] of order) {
+      if (my !== prefetchGen) return;                                 // the visitor moved on: a newer call owns the queue
+      askFor(im, prio);                                               // no-op for a print that was already requested
+      await settleOf(im);
+    }
+  }
+  // mark a photo as drawn. (the color print is fetched right after, then the neighbouring days)
+  function markPhotoReady(i) {
     const photo = slides[i].querySelector('.photo');
     photo.classList.add('bw-drawn');
     photo.classList.add('ready');
-    // now that the b&w is on screen (or the color stage is showing), fetch the color prints: this day first, then the rest
-    requestColor(i);
-    days.forEach((_, j) => { if (j !== i) requestColor(j); });
-    requestOtherBw();
-  }
-  let othersRequested = false;
-  function requestOtherBw() {
-    if (othersRequested) return;
-    othersRequested = true;
-    slides.forEach(s => { const b = s.querySelector('.bw'); if (!b.getAttribute('src')) b.src = b.dataset.src; });
+    prefetchAround(i);
   }
   // a color-state photo is ready once its color print is decoded
   async function readyWhenColorDecoded(i) {
@@ -300,8 +356,7 @@
     requestColor(i);
     await ensureImage(c);
     slides[i].querySelector('.photo').classList.add('ready');
-    requestOtherBw();
-    days.forEach((_, j) => { if (j !== i) requestColor(j); });
+    prefetchAround(i);
   }
 
   async function startCurl(intro, startPeeled = false) {
@@ -401,7 +456,7 @@
   }
   function resetBlend() {
     setChrome([0, 0, 0]);
-    document.documentElement.style.removeProperty('--fg'); document.documentElement.style.removeProperty('--arrow-a'); document.documentElement.style.removeProperty('--arrow-c');
+    document.documentElement.style.removeProperty('--fg');
     document.documentElement.style.removeProperty('--halo');
     slides.forEach(s => s.classList.remove('peeled'));
   }
@@ -409,11 +464,8 @@
   function setWhiteBlend(i = cur) {
     setChrome(TINT ? hexRGB(days[i].tint) : [255, 255, 255]);
     document.documentElement.style.setProperty('--fg', '14 14 14');
-    document.documentElement.style.setProperty('--arrow-c', '0 0 0');
-    document.documentElement.style.setProperty('--arrow-a', '.7');
     document.documentElement.style.removeProperty('--halo');
   }
-  function settle(from) { animate(from, 0, () => { place(0); if (!curl) startCurl(false); }); }
   function animate(from, to, done) {
     if (anim) cancelAnimationFrame(anim);
     const t0 = performance.now(), dur = Math.min(620, 260 + Math.abs(to - from) * 0.5);

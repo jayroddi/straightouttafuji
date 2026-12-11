@@ -77,7 +77,7 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
   function hexRGB(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
 
   // page colors for a blend amount e (0 = pure black page, 1 = pure white page / the day's tint in ?bg=tint mode):
-  // background + browser-chrome tint, text, arrow icon and halo. shared by the peel and the live day swipes.
+  // background + browser-chrome tint, text and halo. shared by the peel and the live day swipes.
   function paintBlend(e, tint) {
     if (typeof tint === 'string') tint = hexRGB(tint);
     const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
@@ -97,11 +97,6 @@ void main(){ float d = dot(v_q - u_F, u_n); if (d < u_R) discard;
     const v = Math.round(255 * lum);
     const root = document.documentElement.style;
     root.setProperty('--fg', `${v} ${v} ${v}`);
-    // arrows: pure white on black -> pure black on white, same crossover curve as the text, steady 0.7 opacity.
-    // (old tint mode keeps the faint off-white arrows)
-    const av = TINT_MODE ? v : Math.round(255 * (1 - t));
-    root.setProperty('--arrow-c', `${av} ${av} ${av}`);
-    root.setProperty('--arrow-a', (TINT_MODE ? .26 : .7).toFixed(3));
     // white mode: text crosses the background around the middle of the peel, so give it a soft halo there
     let halo = 0, hc = '0 0 0';
     if (!TINT_MODE) {
