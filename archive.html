@@ -65,7 +65,7 @@
     t.onload = () => res(t.width === 1); t.onerror = () => res(false);
     t.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKW1kYXQSAAoIGAAGiAhoNCAyExlHh4Yhh5555oAAAJBAyRxgimo=';
   });
-  const [days, WEBP, AVIF] = await Promise.all([window.__DAYS || fetch('days.json?v=20261211165200').then(r => r.json()), supportsWebp(), supportsAvif()]);
+  const [days, WEBP, AVIF] = await Promise.all([window.__DAYS || fetch('days.json?v=20261212045444').then(r => r.json()), supportsWebp(), supportsAvif()]);
   // the color thumbnail only shows on hover, so touch devices (no hover) never download it
   const HOVER = matchMedia('(hover: hover) and (pointer: fine)').matches;
   // avif, else webp, else the jpeg; data-alt keeps the formats to step down to if a thumbnail keeps failing
@@ -99,6 +99,22 @@
   g.addEventListener('error', e => { const im = e.target; if (im.tagName === 'IMG') setTimeout(() => reload(im), 500); }, true);
   document.addEventListener('visibilitychange', fixThumbs);
   addEventListener('pageshow', e => { if (e.persisted) fixThumbs(); });
+})();
+</script>
+<script>
+// google analytics (ga4 G-71DHFCML5V): loaded only after the page has finished loading and the browser is idle, so it never
+// competes with the first photo. ?local / localhost skip it so tests and local previews don't count.
+(() => {
+  if (/^(localhost|127\.|\[::1\])/.test(location.hostname) || location.search.includes('local')) return;
+  const start = () => {
+    window.dataLayer = window.dataLayer || [];
+    const gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date()); gtag('config', 'G-71DHFCML5V');
+    const s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=G-71DHFCML5V';
+    document.head.appendChild(s);
+  };
+  const idle = () => 'requestIdleCallback' in window ? requestIdleCallback(start, {timeout: 3000}) : setTimeout(start, 1000);
+  if (document.readyState === 'complete') idle(); else addEventListener('load', idle, {once: true});
 })();
 </script>
 </body>
