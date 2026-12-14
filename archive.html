@@ -65,7 +65,7 @@
     t.onload = () => res(t.width === 1); t.onerror = () => res(false);
     t.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKW1kYXQSAAoIGAAGiAhoNCAyExlHh4Yhh5555oAAAJBAyRxgimo=';
   });
-  const [days, WEBP, AVIF] = await Promise.all([window.__DAYS || fetch('days.json?v=20261214063513').then(r => r.json()), supportsWebp(), supportsAvif()]);
+  const [days, WEBP, AVIF] = await Promise.all([window.__DAYS || fetch('days.json?v=20261214070931').then(r => r.json()), supportsWebp(), supportsAvif()]);
   // the color thumbnail only shows on hover, so touch devices (no hover) never download it
   const HOVER = matchMedia('(hover: hover) and (pointer: fine)').matches;
   // avif, else webp, else the jpeg; data-alt keeps the formats to step down to if a thumbnail keeps failing
