@@ -106,3 +106,44 @@ body.day .site-foot a{pointer-events:auto;touch-action:manipulation;padding:6px 
 .soon{margin:-4px 0 0;padding:0 22px;text-align:center;font-size:11px;letter-spacing:.05em;line-height:1.45;color:rgb(var(--fg));opacity:.78}
 @media (max-width:430px){.soon{font-size:9.5px;letter-spacing:.03em}}
 body.archive .site-foot{margin-top:56px;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
+
+/* lore: replaces archive in the home page's top-right. black page in the site font; the top-right toggle flips the colors the
+   same way the home page's b&w <-> color step does (black + off-white #e9e6df text <-> white + near-black #0e0e0e text) */
+html:has(body.lore.light){background:#fff}
+body.lore.light{background:#fff;--fg:14 14 14}
+body.lore.light .band{background:#fff}
+/* the toggle sits where "lore" did, in the same small top-right type. both labels share one grid cell, right-aligned, so the
+   width is the longer label's and nothing moves when the text swaps */
+.bar button.mode{pointer-events:auto;justify-self:end;display:grid;justify-items:end;margin:0;padding:0;border:0;background:none;
+  font:inherit;font-size:10px;letter-spacing:.05em;color:inherit;opacity:.7;cursor:pointer;transition:opacity .2s;
+  -webkit-appearance:none;appearance:none;-webkit-touch-callout:none;padding:12px;margin:-12px}   /* bigger tap area, same spot */
+.bar button.mode>span{grid-area:1/1;white-space:nowrap}
+.bar button.mode .lt{visibility:hidden}
+body.lore.light .bar button.mode .dk{visibility:hidden}
+body.lore.light .bar button.mode .lt{visibility:visible}
+@media (hover:hover){.bar button.mode:hover{opacity:.5}}
+.bar button.mode:focus-visible{outline:1px solid currentColor;outline-offset:4px}
+@media (max-width:430px){.bar button.mode{font-size:9.5px}}
+/* the copy: centered in the band between the header text and the footer, all lowercase like the rest of the site (source text is lowercase too). when it is taller
+   than the screen the page scrolls: the header + toggle stay fixed, and the footer follows the copy instead of covering it */
+body.lore{display:flex;flex-direction:column}
+.lore-copy{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:1.5em;text-align:left;font-size:13px;line-height:1.6;letter-spacing:.02em;
+  padding:calc(env(safe-area-inset-top,0px) + 72px) calc(env(safe-area-inset-right,0px) + 28px) 40px calc(env(safe-area-inset-left,0px) + 28px)}
+.lore-copy p,.lore-copy .lore-list{margin:0;width:min(36em,100%);text-wrap:pretty}
+/* the "•" lines: a real list, marker is the • character, tight spacing between items; wrapped lines line up under the text */
+.lore-list{padding:0;list-style:none}
+.lore-list li{display:grid;grid-template-columns:1.5em 1fr}
+.lore-list li::before{content:"•"}
+/* x70 (my heart): white heart in dark mode, black heart in light mode. both share one inline grid cell so nothing shifts */
+.heart{display:inline-grid}
+.heart>span{grid-area:1/1}
+.heart .lt{visibility:hidden}
+body.lore.light .heart .dk{visibility:hidden}
+body.lore.light .heart .lt{visibility:visible}
+body.lore .site-foot{flex:none;padding:8px 22px calc(env(safe-area-inset-bottom,0px) + 24px)}
+/* while the copy scrolls under the fixed header, the header keeps the page color behind it and fades the copy out below */
+body.lore .bar{background:#000}
+body.lore.light .bar{background:#fff}
+body.lore .bar::after{content:"";position:absolute;left:0;right:0;top:100%;height:28px;background:linear-gradient(#000,transparent);pointer-events:none}
+body.lore.light .bar::after{background:linear-gradient(#fff,transparent)}
