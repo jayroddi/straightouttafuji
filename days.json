@@ -401,5 +401,36 @@
   "streak": 13,
   "count": 13,
   "caption_format": "streak"
+ },
+ {
+  "n": "014",
+  "date": "2026-12-14",
+  "camera": "x100vi",
+  "bw_sim": "acros+r kodak tri-x 400",
+  "color_sim": "provia",
+  "recipes": {
+   "bw": "kodak tri-x 400",
+   "color": null
+  },
+  "bw": "img/014-bw.jpg",
+  "color": "img/014-color.jpg",
+  "thumb_bw": "img/t/014-bw.jpg",
+  "thumb_color": "img/t/014-color.jpg",
+  "bw_webp": "img/w/014-bw.webp",
+  "color_webp": "img/w/014-color.webp",
+  "thumb_bw_webp": "img/t/014-bw.webp",
+  "thumb_color_webp": "img/t/014-color.webp",
+  "bw_avif": "img/a/014-bw.avif",
+  "color_avif": "img/a/014-color.avif",
+  "thumb_bw_avif": "img/t/014-bw.avif",
+  "thumb_color_avif": "img/t/014-color.avif",
+  "w": 1365,
+  "h": 2048,
+  "tint": "#342b1d",
+  "time": "10:25pm",
+  "captured": "2026-12-14T22:25:15-06:00",
+  "streak": 14,
+  "count": 14,
+  "caption_format": "streak"
  }
 ]
