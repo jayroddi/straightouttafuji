@@ -65,7 +65,7 @@
     t.onload = () => res(t.width === 1); t.onerror = () => res(false);
     t.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKW1kYXQSAAoIGAAGiAhoNCAyExlHh4Yhh5555oAAAJBAyRxgimo=';
   });
-  const [days, WEBP, AVIF] = await Promise.all([window.__DAYS || fetch('days.json?v=20261215054343').then(r => r.json()), supportsWebp(), supportsAvif()]);
+  const [days, WEBP, AVIF] = await Promise.all([window.__DAYS || fetch('days.json?v=20261215161232').then(r => r.json()), supportsWebp(), supportsAvif()]);
   // the color thumbnail only shows on hover, so touch devices (no hover) never download it
   const HOVER = matchMedia('(hover: hover) and (pointer: fine)').matches;
   // avif, else webp, else the jpeg; data-alt keeps the formats to step down to if a thumbnail keeps failing
@@ -106,15 +106,52 @@
 // competes with the first photo. ?local / localhost skip it so tests and local previews don't count.
 (() => {
   if (/^(localhost|127\.|\[::1\])/.test(location.hostname) || location.search.includes('local')) return;
+  let gtag;
   const start = () => {
+    if (gtag) return;
     window.dataLayer = window.dataLayer || [];
-    const gtag = function () { dataLayer.push(arguments); };
+    gtag = function () { dataLayer.push(arguments); };
     gtag('js', new Date()); gtag('config', 'G-71DHFCML5V');
+    for (const e of queued.splice(0)) gtag('event', ...e);   // events recorded before ga loaded
     const s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=G-71DHFCML5V';
     document.head.appendChild(s);
   };
   const idle = () => 'requestIdleCallback' in window ? requestIdleCallback(start, {timeout: 3000}) : setTimeout(start, 1000);
   if (document.readyState === 'complete') idle(); else addEventListener('load', idle, {once: true});
+  const queued = [];
+  const track = (name, params) => {
+    const e = [name, {...params, transport_type: 'beacon'}];
+    if (gtag) gtag('event', ...e); else queued.push(e);
+  };
+  // leaving the page before ga loaded: load it now and send what is queued
+  const leave = () => { if (queued.length) start(); };
+  addEventListener('pagehide', leave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
+  // snap_view: once per snap + variant per page load, after it was at least 50% visible for 1s (one shared observer)
+  const seen = new Set(), timers = new Map(), info = new WeakMap();
+  const io = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting, intersectionRatio} of entries) {
+      clearTimeout(timers.get(target));
+      if (isIntersecting && intersectionRatio >= 0.5) timers.set(target, setTimeout(() => snapView(target), 1000));
+    }
+  }, {threshold: 0.5});
+  function snapView(el) {
+    const [d, variant] = info.get(el), key = d.n + variant;
+    if (seen.has(key)) return;
+    seen.add(key); io.unobserve(el);
+    track('snap_view', {snap_day: d.n, snap_date: d.date, variant});
+  }
+  const watch = (el, d, variant) => { info.set(el, [d, variant]); io.observe(el); };
+  // archive page: archive_view on open, plus snap_view for each b&w thumbnail scrolled into view
+  track('archive_view');
+  const grid = document.getElementById('grid'), days = window.__DAYS;
+  const cells = () => grid.querySelectorAll('.cell').forEach(a => {
+    if (info.has(a)) return;
+    const date = new URL(a.href).searchParams.get('d'), d = days.find(x => x.date === date);
+    if (d) watch(a, d, 'bw');
+  });
+  new MutationObserver(cells).observe(grid, {childList: true});
+  cells();
 })();
 </script>
 </body>
